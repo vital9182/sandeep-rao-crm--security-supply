@@ -6,6 +6,14 @@ import { CANDIDATE_FIELDS } from "@shared/erp/modules";
 import { api, done, Me, showError, useData, useSave } from "../lib";
 import { Badge, Card, inputClass, RecordForm } from "../ui";
 
+// For showing the demo: pick a role and its sign-in details are filled in. Every demo login has the same password.
+const DEMO_ROLES: [string, string][] = [
+  ["ceo", "Chief Executive Officer (Devendra Rathore)"], ["admin", "Managing Director (Vikram Malhotra)"], ["ad", "Associate Director (Neha Sethi)"],
+  ["bm", "Branch Manager, Gurugram and Noida (Sanjay Yadav)"], ["bmbhiwadi", "Branch Manager, Bhiwadi (Mahender Chauhan)"], ["field", "Field Officer (Rajesh Kumar)"],
+  ["supervisor", "Site Supervisor"], ["guard", "Security Guard"], ["hr", "HR Manager (Swathi Nair)"], ["accounts", "Accounts Manager (Ritesh Agarwal)"],
+  ["crm", "CRM and Support (Pooja Arora)"], ["bd", "Business Development (Amit Bansal)"], ["marketing", "Digital Marketing (Isha Verma)"], ["gem", "GeM and Tenders (Manoj Gupta)"],
+];
+
 export function Login() {
   const qc = useQueryClient();
   const [userId, setUserId] = useState("");
@@ -29,6 +37,12 @@ export function Login() {
           } catch (err) { setError((err as Error).message); }
           setBusy(false);
         }}>
+          <label className="block text-sm font-medium">Demo role
+            <select aria-label="Demo role" className={inputClass} value={DEMO_ROLES.some(([id]) => id === userId) ? userId : ""} onChange={(e) => { setUserId(e.target.value); setPassword(e.target.value ? "Demo@2026" : ""); }}>
+              <option value="">Choose a role to fill in the sign-in…</option>
+              {DEMO_ROLES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
           <label className="block text-sm font-medium">User ID<input className={inputClass} autoComplete="username" autoCapitalize="none" value={userId} onChange={(e) => setUserId(e.target.value)} required /></label>
           <label className="block text-sm font-medium">Password<input className={inputClass} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
