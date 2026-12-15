@@ -7,7 +7,7 @@ import { sql } from "./db.js";
 import { context, decorate, list } from "./work.js";
 
 const URL = "https://openrouter.ai/api/v1/chat/completions";
-const key = () => process.env.OPENROUTER_API_KEY ?? "";
+const key = () => (process.env.OPENROUTER_API_KEY ?? "").trim(); // a pasted key often carries a stray space or line break
 export const aiEnabled = () => !!key();
 const FAST = () => process.env.OPENROUTER_FAST_MODEL || "anthropic/claude-haiku-4.5";
 const SMART = () => process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-4.5";
@@ -177,7 +177,7 @@ export async function aiReply(req: Request & { user?: User }, text: string, lang
 
 export function registerAi(app: Express, guard: RequestHandler) {
   const wrap = (fn: (req: Request & { user?: User }, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) => fn(req as any, res).catch(next);
-  const fail = (res: Response, e: Error) => { console.error("ai:", e.message); res.status(502).json({ message: "The AI service is not answering right now. Please try again in a moment." }); };
+  const fail = (res: Response, e: Error) => { console.error("ai:", e.message); res.status(502).json({ message: "The AI service is not answering right now. Please try again in a moment.", reason: e.message.replace(/sk-[\w-]+/g, "").slice(0, 200) }); };
 
   app.get("/api/ai/status", guard, (_req, res) => res.json({ enabled: aiEnabled() }));
 
