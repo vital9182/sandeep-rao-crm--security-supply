@@ -21,6 +21,7 @@ About 1,170 employees, 14 clients and 38 sites, arranged as on the hierarchy cha
 
 | User ID | Person | Sees |
 | --- | --- | --- |
+| `ceo` | Chief Executive Officer (top of the chart; the Managing Director reports to the CEO) | Everything |
 | `admin` | Managing Director | Everything |
 | `ad` | Associate Director | All business modules except Control Panel |
 | `bm` / `bmbhiwadi` | Branch Managers | Operations, Recruitment, Attendance, their team |

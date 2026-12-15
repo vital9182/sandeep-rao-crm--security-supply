@@ -86,9 +86,9 @@ const cleaning = (s: any) => s.company === CLEAN;
 const PAY: Record<string, [number, number, number, number]> = {
   "Security Guard": [11000, 3000, 2000, 500], "Head Guard": [12500, 3200, 2200, 800], Gunman: [15000, 3500, 2500, 1500], Supervisor: [16000, 3500, 3000, 1500],
   "Field Officer": [20000, 4000, 5000, 2000], "Housekeeping Staff": [10500, 2800, 1800, 400], "QRT Driver": [13000, 3200, 2200, 600], "Office Executive": [18000, 4000, 4000, 2000],
-  Telecaller: [15000, 3500, 3000, 500], Manager: [40000, 8000, 16000, 6000], "Branch Manager": [48000, 9000, 19000, 8000], "Associate Director": [90000, 15000, 36000, 14000], "Managing Director": [150000, 25000, 60000, 25000],
+  Telecaller: [15000, 3500, 3000, 500], Manager: [40000, 8000, 16000, 6000], "Branch Manager": [48000, 9000, 19000, 8000], "Associate Director": [90000, 15000, 36000, 14000], "Managing Director": [150000, 25000, 60000, 25000], "Chief Executive Officer": [200000, 30000, 80000, 40000],
 };
-const BILL_RATE: Record<string, number> = { "Security Guard": 22000, "Head Guard": 25000, Gunman: 32000, Supervisor: 30000, "Field Officer": 38000, "Housekeeping Staff": 19500, "QRT Driver": 27000, "Office Executive": 30000, Telecaller: 24000, Manager: 65000, "Branch Manager": 80000, "Associate Director": 0, "Managing Director": 0 };
+const BILL_RATE: Record<string, number> = { "Security Guard": 22000, "Head Guard": 25000, Gunman: 32000, Supervisor: 30000, "Field Officer": 38000, "Housekeeping Staff": 19500, "QRT Driver": 27000, "Office Executive": 30000, Telecaller: 24000, Manager: 65000, "Branch Manager": 80000, "Associate Director": 0, "Managing Director": 0, "Chief Executive Officer": 0 };
 
 // ---- People: management and office first, then site staff ----
 const FIRST = ["Ravi", "Lakshmi", "Mohan", "Priya", "Imran", "Sunita", "Kiran", "Deepak", "Fatima", "Suraj", "Geeta", "Arjun", "Meena", "Naresh", "Shanti", "Mukesh", "Rekha", "Vijay", "Pawan", "Kavita", "Sonu", "Manju", "Ashok", "Ritu", "Harpal", "Seema", "Dinesh", "Anita", "Sukhbir", "Pooja", "Rakesh", "Neelam", "Jitender", "Kamla", "Yogesh", "Sarita", "Balwan", "Usha", "Satish", "Babita", "Nitin", "Mamta", "Parveen"];
@@ -125,7 +125,8 @@ function hire(name: string, designation: string, division: string, site: any, re
   return e;
 }
 const at = (branch: string) => ({ ...headOffice, branch });
-const md = hire("Vikram Malhotra", "Managing Director", "Top Management", headOffice, null);
+const ceo = hire("Devendra Rathore", "Chief Executive Officer", "Top Management", headOffice, null);
+const md = hire("Vikram Malhotra", "Managing Director", "Top Management", headOffice, ceo);
 const ad = hire("Neha Sethi", "Associate Director", "Associate Director", headOffice, md);
 const bm = hire("Sanjay Yadav", "Branch Manager", "Operations", headOffice, ad);
 const bmBhiwadi = hire("Mahender Chauhan", "Branch Manager", "Operations", at("Bhiwadi"), ad);
@@ -343,6 +344,7 @@ const task = (from: any, to: any, title: string, status: string, due: number, pr
   ...(status === "Done" ? { doneAt: ago(24).toISOString() } : {}), ...extra,
 });
 const WAIT = { acceptedAt: null };
+task(ceo, md, "Share the quarterly profit and cash plan", "To Do", 5, "High");
 task(md, md, "Review the monthly MIS with the accounts team", "To Do", 2, "High");
 task(md, md, "Meet Orbit Tech Park leadership on renewal", "In Progress", 4, "Critical");
 task(ad, md, "Approve the revised manpower budget", "To Do", 1, "High", WAIT);
@@ -509,6 +511,7 @@ await sql.begin(async (tx) => {
   const hash = hashPassword(DEMO_PASSWORD);
   const user = (user_id: string, person: any, access: string[], is_admin = false, companies: readonly string[] = COMPANIES) =>
     tx`insert into erp_users (user_id, name, password_hash, is_admin, access, companies, employee_id) values (${user_id}, ${person.name}, ${hash}, ${is_admin}, ${tx.json(access)}, ${tx.json([...companies])}, ${person.id})`;
+  await user("ceo", ceo, [], true);
   await user("admin", md, [], true);
   await user("ad", ad, keys(/^(?!control\.)/));
   await user("bm", bm, keys(/^(operations\.|recruitment\.|payroll\.attendance|compliance\.expiry)/));

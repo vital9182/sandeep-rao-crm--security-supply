@@ -246,7 +246,7 @@ export const B: Record<string, string> = {
   "Male": "पुरुष",
   "Manage Courses": "कोर्स प्रबंधन",
   "Manager": "मैनेजर",
-  "Managing Director": "प्रबंध निदेशक",
+  "Managing Director": "प्रबंध निदेशक", "Chief Executive Officer": "मुख्य कार्यकारी अधिकारी",
   "Mandatory": "अनिवार्य",
   "Map": "नक्शा",
   "Map a site": "साइट का नक्शा लगाएँ",

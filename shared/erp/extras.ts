@@ -32,7 +32,7 @@ export const IMPORTABLE = ["employees", "customers", "sites"];
 export const SKILL_OF: Record<string, "Unskilled" | "Semi-skilled" | "Skilled"> = {
   "Security Guard": "Unskilled", "Housekeeping Staff": "Unskilled",
   "Head Guard": "Semi-skilled", Gunman: "Semi-skilled", "QRT Driver": "Semi-skilled", Telecaller: "Semi-skilled",
-  Supervisor: "Skilled", "Field Officer": "Skilled", "Office Executive": "Skilled", Manager: "Skilled", "Branch Manager": "Skilled", "Associate Director": "Skilled", "Managing Director": "Skilled",
+  Supervisor: "Skilled", "Field Officer": "Skilled", "Office Executive": "Skilled", Manager: "Skilled", "Branch Manager": "Skilled", "Associate Director": "Skilled", "Managing Director": "Skilled", "Chief Executive Officer": "Skilled",
 };
 export const SKILLS = ["Unskilled", "Semi-skilled", "Skilled"] as const;
 

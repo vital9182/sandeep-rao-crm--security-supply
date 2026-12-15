@@ -37,7 +37,7 @@ export type Screen = {
 /** "self" modules are for every employee; the rest are granted in the Control Panel. */
 export type Module = { key: string; label: string; icon: string; screens: Screen[]; self?: boolean };
 
-export const DESIGNATIONS = ["Security Guard", "Head Guard", "Gunman", "Supervisor", "Field Officer", "Housekeeping Staff", "QRT Driver", "Office Executive", "Telecaller", "Manager", "Branch Manager", "Associate Director", "Managing Director"] as const;
+export const DESIGNATIONS = ["Security Guard", "Head Guard", "Gunman", "Supervisor", "Field Officer", "Housekeeping Staff", "QRT Driver", "Office Executive", "Telecaller", "Manager", "Branch Manager", "Associate Director", "Managing Director", "Chief Executive Officer"] as const;
 export const BRANCHES = ["Gurugram", "Noida", "Bhiwadi"] as const;
 export const COMPANIES = ["Shield Security Services", "CleanPro Facility Services"] as const;
 export const CATEGORIES = ["Blue collar", "White collar"] as const;
