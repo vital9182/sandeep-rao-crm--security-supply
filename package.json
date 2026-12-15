@@ -13,7 +13,8 @@
     "db:secure": "tsx db/apply-security.ts",
     "demo": "tsx server/erp/index.ts",
     "demo:seed": "tsx server/erp/seed.ts",
-    "demo:reset": "tsx server/erp/seed.ts --reset"
+    "demo:reset": "tsx server/erp/seed.ts --reset",
+    "build:demo": "tsx script/build-demo.ts"
   },
   "dependencies": {
     "@elevenlabs/client": "^1.42.1",

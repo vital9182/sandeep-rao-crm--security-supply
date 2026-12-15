@@ -20,7 +20,7 @@ const sign = (v: string) => createHmac("sha256", process.env.SESSION_SECRET || "
 
 function setSession(res: Response, id: string) {
   const value = `${id}.${Date.now() + 7 * DAY}`;
-  res.cookie(COOKIE, `${value}.${sign(value)}`, { httpOnly: true, sameSite: "lax", maxAge: 7 * DAY });
+  res.cookie(COOKIE, `${value}.${sign(value)}`, { httpOnly: true, sameSite: "lax", secure: !!process.env.VERCEL, maxAge: 7 * DAY });
 }
 
 function sessionId(req: Request) {

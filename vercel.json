@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm run build:demo",
+  "outputDirectory": "dist-demo",
+  "installCommand": "npm install",
+  "functions": { "api/index.js": { "maxDuration": 60, "includeFiles": "db/demo/media/**" } },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/((?!assets/|training/|.*\\..*).*)", "destination": "/index.html" }
+  ]
+}

@@ -114,3 +114,14 @@ It answers from the person's own records and always asks before raising a reques
 ## Voice: free and premium
 
 The Talk panel has two engines. **Free voice** (default) uses the browser's own speech recognition and voices (Edge has the most natural Hindi: Swara, Madhur) with the same AI and tools; it only costs the OpenRouter call. **Premium voice** is ElevenLabs (better voice, can be interrupted, uses its credits). Free voice needs Edge or Chrome, a microphone and internet; the person must wait for it to finish speaking (or press Stop talking).
+
+## Deploying to Vercel
+
+The repo includes `vercel.json`, `vite.demo.config.ts`, `script/build-demo.ts` and a prebuilt `api/index.js` (the Express API as one Vercel function).
+
+1. Import the GitHub repo in Vercel. Framework preset: **Other**. The build command and output folder come from `vercel.json`.
+2. Add these environment variables (Project Settings > Environment Variables): `DATABASE_URL` (use the Supabase **pooler** URL), `SESSION_SECRET` (any long random text), `ELEVENLABS_API_KEY`, `OPENROUTER_API_KEY`. Optional: `SMTP_*`, `NOTIFY_WEBHOOK_URL`.
+3. Seed the database once from your computer: `npm run demo:reset`.
+4. After changing anything under `server/erp` or `shared/erp`, run `npm run build:demo` and commit the updated `api/index.js`.
+
+Notes: sign-in cookies are signed (`SESSION_SECRET`), so set it, or anyone could forge a login. The login rate limit is kept per function instance. The microphone needs HTTPS, which Vercel gives.

@@ -10,7 +10,7 @@ dotenv.config({ path: ".env.demo.local", override: true });
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is missing: create .env.demo.local (see DEMO.md)");
 
-export const sql = postgres(url, { ssl: { ca: SUPABASE_CA, rejectUnauthorized: true }, max: 8, idle_timeout: 300, connect_timeout: 15, onnotice: () => {} });
+export const sql = postgres(url, { ssl: { ca: SUPABASE_CA, rejectUnauthorized: true }, max: process.env.VERCEL ? 3 : 8, idle_timeout: 300, connect_timeout: 15, onnotice: () => {} });
 
 export function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");

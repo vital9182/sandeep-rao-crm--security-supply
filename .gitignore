@@ -21,3 +21,6 @@ e2e/shots-ui/
 e2e/report-*.json
 
 .vscode
+
+# Demo build output (api/index.js is committed on purpose: Vercel needs it before the build runs)
+dist-demo

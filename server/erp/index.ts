@@ -1,20 +1,12 @@
 // Demo server: `npm run demo`. Completely separate from the CRM server in server/index.ts.
-import "./db.js";
-import express from "express";
-import compression from "compression";
+import { app } from "./app.js";
 import { createServer } from "http";
 import fs from "fs";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
-import { registerDemoRoutes } from "./routes.js";
 
-const app = express();
 const httpServer = createServer(app);
-app.use(compression()); // lists for 1,000+ employees shrink about tenfold
-app.use(express.json({ limit: "2mb" }));
-app.use("/training", express.static(path.resolve("db/demo/media")));
-registerDemoRoutes(app);
 
 async function start() {
 const vite = await createViteServer({
