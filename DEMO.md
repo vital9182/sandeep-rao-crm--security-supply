@@ -136,3 +136,5 @@ For managers and above; each person sees their own team. Eleven sections: Compan
 The score (0 to 100) is: verified output 40%, completion and due-date discipline 25%, quality and rework 20%, ownership and updates 10%, quadrant (important vs urgent) 5%. The weights can be changed on the screen. People are ranked only within the same role. A person needs at least 3 tasks in the period to be scored.
 
 "Verified" means the person who gave the work checked it and rated it 1 to 5 (task window, or Manager Action Queue). Work can also be sent back for rework. New tasks ask for importance (quadrant) and hours. The demo carries three months of generated task history so the dashboard is full from the first login.
+
+**Database connections on Vercel.** Every Vercel function instance opens its own connections, so use Supabase's **transaction pooler** (same host and user, port **6543**) for `DATABASE_URL` on Vercel. The session pooler (port 5432) allows only 15 connections in all and the site starts answering "Something went wrong". Keep 5432 in `.env.demo.local` for your own computer and for `npm run demo:reset`.
