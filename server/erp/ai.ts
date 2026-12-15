@@ -10,7 +10,7 @@ const URL = "https://openrouter.ai/api/v1/chat/completions";
 const key = () => (process.env.OPENROUTER_API_KEY ?? "").trim(); // a pasted key often carries a stray space or line break
 export const aiEnabled = () => !!key();
 const FAST = () => process.env.OPENROUTER_FAST_MODEL || "anthropic/claude-haiku-4.5";
-const SMART = () => process.env.OPENROUTER_MODEL || "anthropic/claude-sonnet-4.5";
+const SMART = () => process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-4.5"; // Sonnet reads better but needs a funded OpenRouter account
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
