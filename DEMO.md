@@ -125,3 +125,5 @@ The repo includes `vercel.json`, `vite.demo.config.ts`, `script/build-demo.ts` a
 4. After changing anything under `server/erp` or `shared/erp`, run `npm run build:demo` and commit the updated `api/index.js`.
 
 Notes: sign-in cookies are signed (`SESSION_SECRET`), so set it, or anyone could forge a login. The login rate limit is kept per function instance. The microphone needs HTTPS, which Vercel gives.
+
+Speed on Vercel: `vercel.json` pins the function to Mumbai (`bom1`), next to the Supabase database (ap-south-1). Keep them in the same region; a function in the US makes every database call about 200 ms slower. Every push to the connected branch deploys automatically.

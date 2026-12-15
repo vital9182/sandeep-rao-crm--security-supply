@@ -11,6 +11,7 @@ await esbuild({
   entryPoints: ["server/erp/app.ts"],
   outfile: "api/index.js",
   bundle: true,
+  minify: true,
   platform: "node",
   target: "node20",
   format: "esm",

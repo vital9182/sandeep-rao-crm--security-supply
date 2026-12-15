@@ -44,12 +44,18 @@ async function asUser(r: any): Promise<User> {
 
 const wrap = (fn: (req: Req, res: Response) => Promise<unknown>) => (req: Req, res: Response, next: NextFunction) => fn(req, res).catch(next);
 
+/** A page makes several calls at once: the signed-in user is remembered for 15 seconds so each call does not repeat two database round trips. */
+const seen = new Map<string, { user: User; until: number }>();
+
 /** Signed in and still active (deactivating a user takes effect on their next request). */
 const auth = wrap(async (req, res) => {
   const id = sessionId(req);
+  const hit = id ? seen.get(id) : undefined;
+  if (hit && hit.until > Date.now()) { req.user = hit.user; (req as any).next(); return; }
   const [row] = id ? await sql`select * from erp_users where id = ${id}` : [];
-  if (!row || !row.active) { res.status(401).json({ message: "Please sign in." }); return; }
+  if (!row || !row.active) { if (id) seen.delete(id); res.status(401).json({ message: "Please sign in." }); return; }
   req.user = await asUser(row);
+  seen.set(id!, { user: req.user, until: Date.now() + 15_000 });
   (req as any).next();
 });
 const guard = (req: Req, res: Response, next: NextFunction) => { (req as any).next = next; auth(req, res, next); };
@@ -209,6 +215,7 @@ export function registerDemoRoutes(app: Express) {
       ...(password ? { password_hash: hashPassword(password) } : {}),
     };
     try {
+      seen.clear();
       const [u] = id ? await sql`update erp_users set ${sql(values as any)} where id = ${id} returning *`
         : await sql`insert into erp_users ${sql(values as any)} returning *`;
       await audit(req.user, id ? "Changed user" : "Created user", "users", u.id, `${values.user_id} (${(access ?? []).length} screens${values.active ? "" : ", deactivated"}${password ? ", password set" : ""})`);
