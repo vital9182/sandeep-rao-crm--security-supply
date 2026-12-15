@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useClients, useStories } from "@/lib/queries";
+import { useParties } from "@/lib/parties";
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, Cell, PieChart, Pie, Area, AreaChart, Line, LineChart, CartesianGrid, Legend } from "recharts";
 import { ArrowLeft, TrendingUp, Briefcase, Clock, CheckCircle2, Loader2, IndianRupee, Calendar, User, Lock, Download } from "lucide-react";
 import { useLocation } from "wouter";
@@ -349,7 +350,7 @@ export function ClientsInsight() {
 export function StoriesInsight() {
   const [, setLocation] = useLocation();
   const { data: stories = [], isLoading } = useStories();
-  const { data: clients = [] } = useClients();
+  const { labelOf, pathOf } = useParties();
 
   if (isLoading) {
     return (
@@ -364,10 +365,6 @@ export function StoriesInsight() {
   const inProgressStories = stories.filter((s: any) => s.status === 'In Progress');
   const reviewStories = stories.filter((s: any) => s.status === 'Review');
 
-  const getClientName = (clientId: string) => {
-    const client = clients.find((c: any) => c.id === clientId);
-    return client?.name || 'Unknown';
-  };
 
   const priorityOrder = { 'High': 0, 'Medium': 1, 'Low': 2 };
   const sortedPending = [...pendingStories].sort((a: any, b: any) => {
@@ -423,7 +420,7 @@ export function StoriesInsight() {
         <CardContent>
           <div className="space-y-3">
             {sortedPending.map((story) => (
-              <div key={story.id} className="flex items-center gap-4 p-4 rounded-lg bg-white/40 dark:bg-white/[0.05] hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer" onClick={() => setLocation(`/clients/${story.clientId}`)} data-testid={`story-row-${story.id}`}>
+              <div key={story.id} className="flex items-center gap-4 p-4 rounded-lg bg-white/40 dark:bg-white/[0.05] hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer" onClick={() => setLocation(pathOf(story))} data-testid={`story-row-${story.id}`}>
                 <Badge variant="outline" className={cn(
                   "w-20 justify-center",
                   story.priority === 'High' ? 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/40' :
@@ -434,7 +431,7 @@ export function StoriesInsight() {
                 </Badge>
                 <div className="flex-1 min-w-0">
                   <p className="font-medium truncate">{story.title}</p>
-                  <p className="text-sm text-muted-foreground">{getClientName(story.clientId)}</p>
+                  <p className="text-sm text-muted-foreground">{labelOf(story)}</p>
                 </div>
                 <Badge variant="outline" className={cn(
                   story.status === 'To Do' ? 'bg-muted text-foreground/80' :

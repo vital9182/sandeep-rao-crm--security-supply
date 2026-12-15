@@ -8,6 +8,7 @@ import Layout from "@/components/Layout";
 import Login from "@/pages/Login";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { useLiveSync } from "@/lib/liveSync";
+import { syncServerTime } from "@/lib/serverTime";
 import { useEffect, lazy, Suspense } from "react";
 
 // Each page is its own chunk so the first screen only downloads what it shows
@@ -18,6 +19,9 @@ const ClientDetail = lazy(() => import("@/pages/ClientDetail"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Internal = lazy(() => import("@/pages/Internal"));
 const Leads = lazy(() => import("@/pages/Leads"));
+const Sales = lazy(() => import("@/pages/Sales"));
+const LeadDesk = lazy(() => import("@/pages/LeadDesk"));
+const LeadDetail = lazy(() => import("@/pages/LeadDetail"));
 const Announcements = lazy(() => import("@/pages/Announcements"));
 const SalaryIncentives = lazy(() => import("@/pages/SalaryIncentives"));
 const AuditLog = lazy(() => import("@/pages/AuditLog"));
@@ -91,6 +95,15 @@ function Router() {
       <Route path="/leads">
         <ProtectedRoute component={Leads} />
       </Route>
+      <Route path="/desk">
+        <ProtectedRoute component={LeadDesk} />
+      </Route>
+      <Route path="/sales">
+        <ProtectedRoute component={Sales} />
+      </Route>
+      <Route path="/leads/:id">
+        <ProtectedRoute component={LeadDetail} />
+      </Route>
       <Route path="/announcements">
         <ProtectedRoute component={Announcements} />
       </Route>
@@ -117,6 +130,7 @@ function Router() {
 
 function LiveSync() {
   const { user } = useAuth();
+  useEffect(() => { void syncServerTime(); const t = setInterval(() => void syncServerTime(), 10 * 60_000); return () => clearInterval(t); }, []);
   useLiveSync(!!user);
   return null;
 }

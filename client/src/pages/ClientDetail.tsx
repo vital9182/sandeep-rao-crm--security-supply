@@ -24,7 +24,7 @@ type KanbanStatus = 'To Do' | 'In Progress' | 'Blocked' | 'Review' | 'Done';
 
 type Story = {
   id: string;
-  clientId: string;
+  clientId: string | null;
   title: string;
   description?: string | null;
   assignedTo?: string | null;
@@ -787,7 +787,7 @@ export default function ClientDetail() {
           <AlertDialogHeader>
             <AlertDialogTitle>Convert Client to Lead</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to convert this client back to a lead? Converting will delete the client and all associated stories, tasks, comments, and invoices. This action cannot be undone.
+              Are you sure you want to convert this client back to a lead? Tasks, repeating tasks and their comments move to the lead. The client record, its invoices and communication logs are deleted. This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

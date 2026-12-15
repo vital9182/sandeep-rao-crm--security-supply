@@ -42,7 +42,6 @@ import {
   useUsers,
   useUpdateUser,
   useDeleteUser,
-  useCreateEmployee,
   useFounderInvestments,
   useCreateFounderInvestment,
   useDeleteFounderInvestment,
@@ -54,6 +53,8 @@ import {
   useUpdateInternalDocument
 } from "@/lib/queries";
 import { useAuth } from "@/lib/auth";
+import { CreateEmployeeModal } from "@/components/CreateEmployeeModal";
+import { useToast } from "@/hooks/use-toast";
 import {
   Users,
   IndianRupee,
@@ -94,7 +95,7 @@ export default function Internal() {
         <Shield className="h-16 w-16 text-muted-foreground/50" />
         <h2 className="text-2xl font-semibold text-foreground">Access Restricted</h2>
         <p className="text-muted-foreground text-center max-w-md">
-          This internal dashboard is exclusively for founders. Please contact your administrator if you believe you should have access.
+          This internal dashboard is for founders, the Chief of Staff and accountants. Please contact a founder if you believe you should have access.
         </p>
       </div>
     );
@@ -223,35 +224,9 @@ export default function Internal() {
 }
 
 function TeamSection({ users, coFounders, employees }: { users: User[], coFounders: User[], employees: User[] }) {
-  const updateUser = useUpdateUser();
-  const deleteUser = useDeleteUser();
-  const createEmployee = useCreateEmployee();
-  const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [userType, setUserType] = useState<string>('');
-  const [editFirstName, setEditFirstName] = useState('');
-  const [editLastName, setEditLastName] = useState('');
-  const [editTeam, setEditTeam] = useState('none');
-  const [editPattern, setEditPattern] = useState('mon-sat');
-  const [shareholding, setShareholding] = useState<string>('');
+  const { user: me } = useAuth();
+  const canManage = perms.manageTeam(me);
   const [isAddingUser, setIsAddingUser] = useState(false);
-  const [newUser, setNewUser] = useState({ firstName: '', lastName: '', email: '', userType: 'employee' });
-
-  const handleSave = () => {
-    if (!editingUser) return;
-    updateUser.mutate({
-      id: editingUser.id,
-      data: {
-        firstName: editFirstName.trim() || editingUser.firstName,
-        lastName: editLastName.trim(),
-        team: editTeam === 'none' ? null : editTeam,
-        workPattern: editPattern,
-        userType,
-        shareholdingPercent: shareholding,
-      }
-    }, {
-      onSuccess: () => setEditingUser(null),
-    });
-  };
 
   return (
     <div className="space-y-6">
@@ -260,67 +235,13 @@ function TeamSection({ users, coFounders, employees }: { users: User[], coFounde
           <Building2 className="h-5 w-5 text-primary" />
           Founders ({coFounders.length})
         </h3>
-        <Dialog open={isAddingUser} onOpenChange={setIsAddingUser}>
-          <DialogTrigger asChild>
-            <Button size="sm">
-              <Plus className="h-4 w-4 mr-2" />
-              Add Team Member
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="macos-panel">
-            <DialogHeader>
-              <DialogTitle>Add Team Member</DialogTitle>
-              <DialogDescription>Pre-register a team member so they can access the CRM when they log in.</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>First Name</Label>
-                  <Input value={newUser.firstName} onChange={e => setNewUser({ ...newUser, firstName: e.target.value })} />
-                </div>
-                <div className="space-y-2">
-                  <Label>Last Name</Label>
-                  <Input value={newUser.lastName} onChange={e => setNewUser({ ...newUser, lastName: e.target.value })} />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input type="email" value={newUser.email} onChange={e => setNewUser({ ...newUser, email: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label>Role</Label>
-                <Select value={newUser.userType} onValueChange={v => setNewUser({ ...newUser, userType: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ROLES.map((r) => (
-                      <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsAddingUser(false)}>Cancel</Button>
-              <Button 
-                onClick={() => {
-                  if (!newUser.firstName || !newUser.lastName || !newUser.email) return;
-                  createEmployee.mutate(newUser, {
-                    onSuccess: () => {
-                      setIsAddingUser(false);
-                      setNewUser({ firstName: '', lastName: '', email: '', userType: 'employee' });
-                    }
-                  });
-                }} 
-                disabled={createEmployee.isPending}
-              >
-                {createEmployee.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                Add Member
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        {canManage && (
+          <Button size="sm" onClick={() => setIsAddingUser(true)} data-testid="add-member">
+            <Plus className="h-4 w-4 mr-2" />
+            Add Team Member
+          </Button>
+        )}
+        <CreateEmployeeModal open={isAddingUser} onOpenChange={setIsAddingUser} />
       </div>
       <div>
         <div className="grid grid-cols-1 [&>*]:min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -345,118 +266,7 @@ function TeamSection({ users, coFounders, employees }: { users: User[], coFounde
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 mt-3">
-                  <Dialog>
-                    <DialogTrigger asChild>
-                      <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-full mt-3"
-                      onClick={() => {
-                        setEditingUser(user);
-                        setUserType(user.userType || 'employee');
-                        setEditFirstName(user.firstName || '');
-                        setEditLastName(user.lastName || '');
-                        setEditTeam((user as any).team || 'none');
-                        setEditPattern((user as any).workPattern || 'mon-sat');
-                        setShareholding(user.shareholdingPercent?.toString() || '0');
-                      }}
-                      data-testid={`edit-user-${user.id}`}
-                    >
-                      Edit
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent className="macos-panel">
-                    <DialogHeader>
-                      <DialogTitle>Edit Team Member</DialogTitle>
-                      <DialogDescription>Update name, role and shareholding for {user.firstName} {user.lastName}</DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-4 py-4">
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-2">
-                          <Label>First name</Label>
-                          <Input value={editFirstName} onChange={e => setEditFirstName(e.target.value)} />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Last name</Label>
-                          <Input value={editLastName} onChange={e => setEditLastName(e.target.value)} />
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Team</Label>
-                        <Select value={editTeam} onValueChange={setEditTeam}>
-                          <SelectTrigger data-testid="edit-team"><SelectValue placeholder="Choose a team" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">No team</SelectItem>
-                            {TEAMS.map((t) => (<SelectItem key={t} value={t}>{t}</SelectItem>))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Working days</Label>
-                        <Select value={editPattern} onValueChange={setEditPattern}>
-                          <SelectTrigger data-testid="edit-pattern"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(WORK_PATTERNS).map(([k, v]) => (<SelectItem key={k} value={k}>{v.label}</SelectItem>))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Role</Label>
-                        <Select value={userType} onValueChange={setUserType}>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {ROLES.map((r) => (
-                              <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Shareholding (%)</Label>
-                        <Input
-                          type="number"
-                          value={shareholding}
-                          onChange={e => setShareholding(e.target.value)}
-                          min="0"
-                          max="100"
-                          step="0.1"
-                        />
-                      </div>
-                    </div>
-                    <DialogFooter>
-                      <Button onClick={handleSave} disabled={updateUser.isPending}>
-                        {updateUser.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                        Save Changes
-                      </Button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
-                
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label="Remove team member" className="mt-3 shrink-0 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent className="macos-panel">
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Delete {user.firstName}?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This will permanently remove {user.firstName} {user.lastName} from the CRM. All their activity logs will be deleted, and any assigned tasks or clients will be unassigned.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => deleteUser.mutate(user.id)} className="bg-red-500 hover:bg-red-600 text-white">
-                        {deleteUser.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Delete'}
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-                </div>
+                <MemberActions member={user} />
               </CardContent>
             </Card>
           ))}
@@ -492,124 +302,174 @@ function TeamSection({ users, coFounders, employees }: { users: User[], coFounde
                       </Badge>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-3">
-                    <Dialog>
-                      <DialogTrigger asChild>
-                        <Button
-                        variant="ghost"
-                        size="sm"
-                        className="w-full mt-3"
-                        onClick={() => {
-                          setEditingUser(user);
-                          setUserType(user.userType || 'employee');
-                          setEditFirstName(user.firstName || '');
-                          setEditLastName(user.lastName || '');
-                          setEditTeam((user as any).team || 'none');
-                          setEditPattern((user as any).workPattern || 'mon-sat');
-                          setShareholding(user.shareholdingPercent?.toString() || '0');
-                        }}
-                        data-testid={`edit-user-${user.id}`}
-                      >
-                        Edit
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent className="macos-panel">
-                      <DialogHeader>
-                        <DialogTitle>Edit Team Member</DialogTitle>
-                        <DialogDescription>Update name, role and shareholding for {user.firstName} {user.lastName}</DialogDescription>
-                      </DialogHeader>
-                      <div className="space-y-4 py-4">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-2">
-                            <Label>First name</Label>
-                            <Input value={editFirstName} onChange={e => setEditFirstName(e.target.value)} />
-                          </div>
-                          <div className="space-y-2">
-                            <Label>Last name</Label>
-                            <Input value={editLastName} onChange={e => setEditLastName(e.target.value)} />
-                          </div>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Team</Label>
-                          <Select value={editTeam} onValueChange={setEditTeam}>
-                            <SelectTrigger data-testid="edit-team"><SelectValue placeholder="Choose a team" /></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">No team</SelectItem>
-                              {TEAMS.map((t) => (<SelectItem key={t} value={t}>{t}</SelectItem>))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Working days</Label>
-                          <Select value={editPattern} onValueChange={setEditPattern}>
-                            <SelectTrigger data-testid="edit-pattern"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              {Object.entries(WORK_PATTERNS).map(([k, v]) => (<SelectItem key={k} value={k}>{v.label}</SelectItem>))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Role</Label>
-                          <Select value={userType} onValueChange={setUserType}>
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {ROLES.map((r) => (
-                                <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Shareholding (%)</Label>
-                          <Input
-                            type="number"
-                            value={shareholding}
-                            onChange={e => setShareholding(e.target.value)}
-                            min="0"
-                            max="100"
-                            step="0.1"
-                          />
-                        </div>
-                      </div>
-                      <DialogFooter>
-                        <Button onClick={handleSave} disabled={updateUser.isPending}>
-                          {updateUser.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                          Save Changes
-                        </Button>
-                      </DialogFooter>
-                    </DialogContent>
-                  </Dialog>
-
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button variant="ghost" size="icon" aria-label="Remove team member" className="mt-3 shrink-0 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent className="macos-panel">
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete {user.firstName}?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This will permanently remove {user.firstName} {user.lastName} from the CRM. All their activity logs will be deleted, and any assigned tasks or clients will be unassigned.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => deleteUser.mutate(user.id)} className="bg-red-500 hover:bg-red-600 text-white">
-                          {deleteUser.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Delete'}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                  </div>
+                  <MemberActions member={user} />
                 </CardContent>
               </Card>
             ))}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Edit / remove one person. Only what this viewer may actually do is shown. */
+function MemberActions({ member }: { member: User }) {
+  const { user: me } = useAuth();
+  const iAmFounder = perms.isFounder(me);
+  // Founders and the chief of staff manage the team; only a founder may change or remove a founder
+  const canEdit = perms.manageTeam(me) && (iAmFounder || roleOf(member) !== 'founder');
+  const canRemove = canEdit && member.id !== me?.id;
+  const updateUser = useUpdateUser();
+  const deleteUser = useDeleteUser();
+  const [isEditing, setIsEditing] = useState(false);
+  const [userType, setUserType] = useState<string>('');
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editTeam, setEditTeam] = useState('none');
+  const [editPattern, setEditPattern] = useState('mon-sat');
+  const [shareholding, setShareholding] = useState<string>('');
+  const [deskAccess, setDeskAccess] = useState(false);
+
+  if (!canEdit) return null;
+
+  const openEdit = () => {
+    setUserType(roleOf(member));
+    setEditFirstName(member.firstName || '');
+    setEditLastName(member.lastName || '');
+    setEditTeam((member as any).team || 'none');
+    setEditPattern((member as any).workPattern || 'mon-sat');
+    setShareholding(member.shareholdingPercent?.toString() || '0');
+    setDeskAccess(!!(member as any).leadDeskAccess);
+    setIsEditing(true);
+  };
+
+  const handleSave = () => {
+    updateUser.mutate({
+      id: member.id,
+      data: {
+        firstName: editFirstName.trim() || member.firstName,
+        lastName: editLastName.trim(),
+        team: editTeam === 'none' ? null : editTeam,
+        workPattern: editPattern,
+        userType,
+        leadDeskAccess: deskAccess,
+        // The server refuses shareholding from anyone but a founder, so it is only sent by one
+        ...(iAmFounder ? { shareholdingPercent: shareholding.trim() || '0' } : {}),
+      }
+    }, {
+      onSuccess: () => setIsEditing(false),
+    });
+  };
+
+  return (
+    <div className="flex items-center gap-2 mt-3">
+      <Button variant="ghost" size="sm" className="w-full mt-3" onClick={openEdit} data-testid={`edit-user-${member.id}`}>
+        Edit
+      </Button>
+      <Dialog open={isEditing} onOpenChange={setIsEditing}>
+        <DialogContent className="macos-panel">
+          <DialogHeader>
+            <DialogTitle>Edit Team Member</DialogTitle>
+            <DialogDescription>Update the details for {userFullName(member)}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>First name</Label>
+                <Input value={editFirstName} onChange={e => setEditFirstName(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label>Last name</Label>
+                <Input value={editLastName} onChange={e => setEditLastName(e.target.value)} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Team</Label>
+              <Select value={editTeam} onValueChange={setEditTeam}>
+                <SelectTrigger data-testid="edit-team"><SelectValue placeholder="Choose a team" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No team</SelectItem>
+                  {TEAMS.map((t) => (<SelectItem key={t} value={t}>{t}</SelectItem>))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Working days</Label>
+              <Select value={editPattern} onValueChange={setEditPattern}>
+                <SelectTrigger data-testid="edit-pattern"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(WORK_PATTERNS).map(([k, v]) => (<SelectItem key={k} value={k}>{v.label}</SelectItem>))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Role</Label>
+              <Select value={userType} onValueChange={setUserType}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLES.filter((r) => r !== 'founder' || iAmFounder).map((r) => (
+                    <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {!perms.leadDeskAccess({ userType, team: editTeam === 'none' ? null : editTeam } as any) || deskAccess ? (
+              <label className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer" data-testid="desk-access">
+                <input type="checkbox" className="h-4 w-4 mt-0.5 accent-primary" checked={deskAccess} onChange={(e) => setDeskAccess(e.target.checked)} />
+                <span className="text-sm"><b>Lead Desk access</b><br /><span className="text-muted-foreground">Can see every lead, call and log. Founders, the Chief of Staff and the Sales team lead always have it.</span></span>
+              </label>
+            ) : (
+              <p className="text-xs text-muted-foreground rounded-lg border p-3">Lead Desk access: always on for this role.</p>
+            )}
+            {iAmFounder && (
+              <div className="space-y-2">
+                <Label>Shareholding (%)</Label>
+                <Input
+                  type="number"
+                  value={shareholding}
+                  onChange={e => setShareholding(e.target.value)}
+                  min="0"
+                  max="100"
+                  step="0.1"
+                />
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button onClick={handleSave} disabled={updateUser.isPending} data-testid="save-member">
+              {updateUser.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {canRemove && (
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Remove team member" className="mt-3 shrink-0 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent className="macos-panel">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {member.firstName}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This will permanently remove {userFullName(member)} from the CRM. All their activity logs will be deleted, and any assigned tasks or clients will be unassigned.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={() => deleteUser.mutate(member.id)} className="bg-red-500 hover:bg-red-600 text-white">
+                {deleteUser.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Delete'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }
@@ -622,7 +482,7 @@ function InvestmentsSection({ investments, users }: { investments: FounderInvest
     userId: '',
     amount: '',
     description: '',
-    investedOn: new Date().toISOString().split('T')[0],
+    investedOn: format(new Date(), 'yyyy-MM-dd'),
   });
 
   const coFounders = users.filter(u => roleOf(u) === 'founder');
@@ -636,7 +496,7 @@ function InvestmentsSection({ investments, users }: { investments: FounderInvest
           userId: '',
           amount: '',
           description: '',
-          investedOn: new Date().toISOString().split('T')[0],
+          investedOn: format(new Date(), 'yyyy-MM-dd'),
         });
       },
     });
@@ -671,6 +531,7 @@ function InvestmentsSection({ investments, users }: { investments: FounderInvest
               <DialogDescription>Record a new investment from a founder.</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
+              <p className="text-xs text-muted-foreground">Choose the founder and enter the amount.</p>
               <div className="space-y-2">
                 <Label>Founder</Label>
                 <Select value={newInvestment.userId} onValueChange={v => setNewInvestment({ ...newInvestment, userId: v })}>
@@ -712,7 +573,7 @@ function InvestmentsSection({ investments, users }: { investments: FounderInvest
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsAddingInvestment(false)}>Cancel</Button>
-              <Button onClick={handleCreateInvestment} disabled={createInvestment.isPending}>
+              <Button onClick={handleCreateInvestment} disabled={!newInvestment.userId || !newInvestment.amount || createInvestment.isPending}>
                 {createInvestment.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Add Investment
               </Button>
@@ -946,6 +807,7 @@ function ActivitySection({ activityLog, users }: { activityLog: ActivityLog[], u
 
 function DocumentsSection({ documents, users }: { documents: InternalDocument[], users: User[] }) {
   const createDocument = useCreateInternalDocument();
+  const { toast } = useToast();
   const deleteDocument = useDeleteInternalDocument();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -996,7 +858,8 @@ function DocumentsSection({ documents, users }: { documents: InternalDocument[],
         });
 
         if (!uploadResponse.ok) {
-          throw new Error('Upload failed');
+          const body = await uploadResponse.json().catch(() => null);
+          throw new Error(body?.error || 'Upload failed');
         }
 
         const { publicUrl } = await uploadResponse.json();
@@ -1028,7 +891,7 @@ function DocumentsSection({ documents, users }: { documents: InternalDocument[],
       });
     } catch (error: any) {
       console.error('Upload error:', error);
-      // You might want to show a toast here
+      toast({ title: "Could not upload the file", description: error.message, variant: "destructive" });
     } finally {
       setIsUploading(false);
     }

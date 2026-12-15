@@ -4,6 +4,7 @@ import { serveStatic } from "./static.js";
 import { createServer } from "http";
 import { startDeadlineScheduler } from "./emailService.js";
 import { startRecurringScheduler } from "./lib/recurring.js";
+import { startDemoReminders } from "./lib/demoReminders.js";
 
 console.log("Server: index.ts loaded");
 
@@ -30,6 +31,7 @@ const httpServer = createServer(app);
         console.log(`${new Date().toLocaleTimeString()} [express] serving on port ${port}`);
         startDeadlineScheduler();
         startRecurringScheduler();
+        startDemoReminders();
       });
     }
   } catch (err) {

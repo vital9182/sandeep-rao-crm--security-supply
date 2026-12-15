@@ -154,6 +154,6 @@ function AuditLogContent() {
 
 export default function AuditLog() {
   const canView = useCanManageTeam();
-  if (!canView) return <RestrictedNotice message="The audit log is available to owners and HR only." />;
+  if (!canView) return <RestrictedNotice message="The audit log is available to founders and the Chief of Staff only." />;
   return <AuditLogContent />;
 }

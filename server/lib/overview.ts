@@ -1,8 +1,9 @@
 import { periodRange, istDate, type Period } from "../../shared/istDate.js";
 import { TEAMS, NO_TEAM } from "../../shared/teams.js";
+import { partyId, leadLabel } from "../../shared/party.js";
 
 type U = { id: string; firstName: string | null; lastName: string | null; team?: string | null; userType: string };
-type S = { id: string; clientId: string; title: string; status: string; dueDate: Date | string; updatedAt: Date | string; assignedTo: string | null; recurringTaskId?: string | null; occurrenceDate?: string | null };
+type S = { id: string; clientId: string | null; leadId?: string | null; title: string; status: string; dueDate: Date | string; updatedAt: Date | string; assignedTo: string | null; recurringTaskId?: string | null; occurrenceDate?: string | null };
 type C = { id: string; name: string };
 type Cm = { id: string; storyId: string; authorId: string; authorName: string | null; body: string; isSystem: boolean; createdAt: Date | string };
 type A = { userId: string; createdAt: Date | string };
@@ -48,11 +49,15 @@ function judge(period: Period | "custom", x: { assigned: number; active: boolean
   return { health: "good", reason: "On track" };
 }
 
-export function computeOverview(input: { users: U[]; stories: S[]; clients: C[]; comments: Cm[]; activity: A[]; requests?: R[]; period: Period | "custom"; range?: { start: Date; end: Date }; now?: Date }) {
+export function computeOverview(input: { users: U[]; stories: S[]; clients: C[]; leads?: C[]; comments: Cm[]; activity: A[]; requests?: R[]; period: Period | "custom"; range?: { start: Date; end: Date }; now?: Date }) {
   const now = input.now ?? new Date();
   const { start, end } = input.range ?? periodRange(input.period === "custom" ? "today" : input.period, now);
   const inPeriod = (d: Date | string) => t(d) >= start.getTime() && t(d) < Math.min(end.getTime(), now.getTime() + 1);
-  const clientName = new Map(input.clients.map((c) => [c.id, c.name]));
+  // Names of whoever the work is for: a client, or a lead (shown as "Lead: name")
+  const clientName = new Map<string, string>([
+    ...input.clients.map((c): [string, string] => [c.id, c.name]),
+    ...(input.leads ?? []).map((l): [string, string] => [l.id, leadLabel(l.name)]),
+  ]);
   const storyById = new Map(input.stories.map((s) => [s.id, s]));
   const people = input.users.filter((u) => u.userType !== "founder");
   const today = istDate(now);
@@ -105,7 +110,7 @@ export function computeOverview(input: { users: U[]; stories: S[]; clients: C[];
   const review = input.stories
     .filter((s) => s.status === "Review")
     .map((s) => ({
-      storyId: s.id, title: s.title, clientId: s.clientId, client: clientName.get(s.clientId) || "Client",
+      storyId: s.id, title: s.title, clientId: s.clientId || "", leadId: s.leadId || "", client: clientName.get(partyId(s)) || "Client",
       assignee: (s.assignedTo && nameById.get(s.assignedTo)?.name) || "Unassigned", team: (s.assignedTo && nameById.get(s.assignedTo)?.team) || NO_TEAM,
       waitingDays: Math.max(0, Math.floor((now.getTime() - t(s.updatedAt)) / DAY)),
     }))
@@ -117,7 +122,7 @@ export function computeOverview(input: { users: U[]; stories: S[]; clients: C[];
     .slice(0, 25)
     .map((c) => {
       const s = storyById.get(c.storyId);
-      return { id: c.id, storyId: c.storyId, author: c.authorName || nameById.get(c.authorId)?.name || "Someone", body: c.body.length > 180 ? c.body.slice(0, 180) + "…" : c.body, storyTitle: s?.title || "Story", clientId: s?.clientId || "", client: s ? clientName.get(s.clientId) || "" : "", at: new Date(c.createdAt).toISOString() };
+      return { id: c.id, storyId: c.storyId, author: c.authorName || nameById.get(c.authorId)?.name || "Someone", body: c.body.length > 180 ? c.body.slice(0, 180) + "…" : c.body, storyTitle: s?.title || "Story", clientId: s?.clientId || "", leadId: s?.leadId || "", client: s ? clientName.get(partyId(s)) || "" : "", at: new Date(c.createdAt).toISOString() };
     });
 
   const working = rows.filter((r) => r.assigned > 0 && !(input.period === "today" && r.away === "leave"));

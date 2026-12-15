@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { partyId } from "@shared/party";
 import { Clock, Inbox } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AcceptDecline } from "@/components/AcceptDecline";
@@ -34,7 +35,7 @@ export function WaitingForYou({ stories, users, clientName, onOpen }: Props) {
           <li key={s.id} className="rounded-xl border bg-background p-3 flex flex-col sm:flex-row sm:items-center gap-3 min-w-0" data-testid="waiting-item">
             <button type="button" onClick={() => onOpen(s)} className="flex-1 min-w-0 text-left">
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <Badge variant="outline" className="bg-primary/5 text-primary text-[10px] font-semibold px-2 py-0.5">{clientName(s.clientId)}</Badge>
+                <Badge variant="outline" className="bg-primary/5 text-primary text-[10px] font-semibold px-2 py-0.5">{clientName(partyId(s))}</Badge>
                 {s.priority === "High" && <Badge className="bg-red-500/10 text-red-600 dark:text-red-300 hover:bg-red-500/10 text-[10px] px-2 py-0.5">High</Badge>}
               </div>
               <p className="text-sm font-semibold text-foreground hover:text-primary break-words">{s.title}</p>

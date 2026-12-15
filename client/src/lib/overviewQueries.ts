@@ -17,8 +17,8 @@ export type Overview = {
   period: Period | "custom"; from: string; to: string;
   summary: { peopleWorking: number; peopleActive: number; planned: number; plannedDone: number; completed: number; overdue: number; missed: number; waitingReview: number; comments: number; pendingRequests: number; otHours: number; awayToday: { leave: string[]; wfh: string[] } };
   teams: TeamRow[]; people: PersonRow[];
-  review: { storyId: string; title: string; clientId: string; client: string; assignee: string; team: string; waitingDays: number }[];
-  recentComments: { id: string; storyId?: string; author: string; body: string; storyTitle: string; clientId: string; client: string; at: string }[];
+  review: { storyId: string; title: string; clientId: string; leadId?: string; client: string; assignee: string; team: string; waitingDays: number }[];
+  recentComments: { id: string; storyId?: string; author: string; body: string; storyTitle: string; clientId: string; leadId?: string; client: string; at: string }[];
   missedRoutines?: { title: string; date: string; people: string[]; storyIds: string[] }[];
 };
 export type Mention = { id: string; storyId: string; storyTitle: string; clientId: string; authorName: string | null; body: string; createdAt: string; state?: "new" | "answered" | "done" };

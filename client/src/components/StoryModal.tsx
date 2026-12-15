@@ -13,7 +13,7 @@ import { Clock, Paperclip, Send, Wand2, Mail, X, Loader2, Image, FileText, Trash
 import { format } from "date-fns";
 import { useState, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { useComments, useCreateComment, useUpdateStory, useDeleteStory, useSentEmails, useCreateSentEmail, useUsers, useStory } from "@/lib/queries";
+import { useComments, useCreateComment, useEditComment, useDeleteComment, useUpdateStory, useDeleteStory, useSentEmails, useCreateSentEmail, useUsers, useStory } from "@/lib/queries";
 import { AcceptDecline } from "@/components/AcceptDecline";
 import { isWaiting } from "@/lib/boards";
 import {
@@ -30,6 +30,10 @@ import { useAuth } from "@/lib/auth";
 import { canDeleteStory, perms, ownsStory, givenBy } from "@shared/roles";
 import { MentionTextarea, MentionText } from "@/components/MentionTextarea";
 import { RepeatControls } from "@/components/RepeatControls";
+import { StoryAttendance } from "@/components/AttendanceCalendar";
+import { SalesReportForm } from "@/components/SalesReportForm";
+import { useStorySalesReport } from "@/lib/salesQueries";
+import { useRecurringTasks, useDeleteRecurringTask } from "@/lib/serviceQueries";
 import { assignedByLabel } from "@/lib/assignee";
 import { AttachmentStrip, FileActions, ImageViewer, isImage, type Attachment } from "@/components/Attachments";
 import { istDate } from "@shared/istDate";
@@ -37,7 +41,8 @@ import { useToast } from "@/hooks/use-toast";
 
 type StoryData = {
   id: string;
-  clientId: string;
+  clientId: string | null;
+  leadId?: string | null;
   title: string;
   description?: string | null;
   assignedTo?: string | null;
@@ -52,6 +57,7 @@ type StoryData = {
 
 type ClientData = {
   id: string;
+  kind?: "client" | "lead";
   name: string;
   contactName?: string | null;
   contactEmail?: string | null;
@@ -157,9 +163,27 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
   // Somebody only @mentioned here (not assignee, assigner, their team lead or a manager) can read and reply
   const canWorkOn = !story || perms.viewAllStories(user) || ownsStory(story as any, user as any) || givenBy(story as any, user as any)
     || (perms.isTeamLead(user) && !!(user as any)?.team && (users as any[]).some((u) => u.team === (user as any).team && ownsStory(story as any, u)));
+  // Stories of the Sales team get a "Daily numbers" tab (calls, CD, orders, order value) that feeds the Sales dashboard
+  const salesOwner = story ? (users as any[]).find((u) => u.id === (story as any).assignedTo) : undefined;
+  const isSalesStory = salesOwner?.team === 'Sales';
+  const { data: salesReport, isFetched: salesFetched } = useStorySalesReport(story?.id || '', isSalesStory);
+  // Opening a daily report that has no numbers yet starts on the tab where they are entered
+  useEffect(() => {
+    setActiveTab(isSalesStory && salesFetched && !salesReport && !!(story as any)?.recurringTaskId ? 'numbers' : 'details');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story?.id, isSalesStory, salesFetched]);
+  // A repeating copy can be removed for that day only, or the whole repeating task stopped for good (by whoever set it up, or a founder)
+  const { data: myRules = [] } = useRecurringTasks(!!(story as any)?.recurringTaskId);
+  const { mutate: stopForGood } = useDeleteRecurringTask();
+  const ruleOfStory = myRules.find((r) => r.id === (story as any)?.recurringTaskId);
+  const canStopForGood = !!ruleOfStory && (perms.manageAllRepeating(user) || (ruleOfStory as any).createdBy === (user as any)?.id);
   const { mutate: createComment, isPending: isPostingComment } = useCreateComment();
   const { mutate: updateStory } = useUpdateStory();
   const { mutate: deleteStory } = useDeleteStory();
+  const editComment = useEditComment(story?.id || '');
+  const removeComment = useDeleteComment(story?.id || '');
+  const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
+  const [confirmCommentDelete, setConfirmCommentDelete] = useState<string | null>(null);
   const giverName = (() => { const g = (users as any[]).find((u) => u.id === (story as any)?.assignedBy); return g ? `${g.firstName || ''} ${g.lastName || ''}`.trim() : 'Someone'; })();
   const { mutate: createSentEmail, isPending: isSendingEmail } = useCreateSentEmail();
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
@@ -404,8 +428,8 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                 <span className="truncate">{story.status} · {story.person || "Unassigned"}</span>
                 <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", showMeta && "rotate-180")} />
               </button>
-              <div className={cn("md:h-full md:max-h-none md:block overflow-y-auto", showMeta ? "block max-h-[45dvh]" : "hidden")}>
-              <div className="p-4 sm:p-6 flex flex-col gap-4 sm:gap-6">
+              <div className={cn("md:h-full md:max-h-none md:block overflow-y-auto overflow-x-hidden", showMeta ? "block max-h-[45dvh]" : "hidden")}>
+              <div className="p-4 sm:p-6 flex flex-col gap-4 sm:gap-6 min-w-0">
                 <div>
                   <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Status</h4>
                   <Badge variant="outline" className={cn(
@@ -475,7 +499,8 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                   </div>
                 )}
 
-                {story.recurringTaskId && <RepeatControls ruleId={story.recurringTaskId} setBy={giverName} />}
+                {story.recurringTaskId && (story as any).occurrenceDate && <StoryAttendance userId={story.assignedTo} date={(story as any).occurrenceDate} />}
+                {story.recurringTaskId && <RepeatControls ruleId={story.recurringTaskId} storyId={story.id} setBy={giverName} onDeleteCopy={() => { deleteStory(story.id); onOpenChange(false); }} onChanged={() => onOpenChange(false)} copyLabel={(story as any).occurrenceDate ? format(new Date((story as any).occurrenceDate + 'T12:00:00'), 'd MMM') : ''} />}
 
                 <div className="mt-auto">
                   <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Tags</h4>
@@ -584,7 +609,7 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                     </div>
                   </div>
                   <DialogDescription className="mt-2 text-base">
-                    Client: <span className="font-medium text-primary">{client?.name || 'Unknown Client'}</span>
+                    {story.leadId ? 'Lead' : 'Client'}: <span className="font-medium text-primary">{client?.name || (story.leadId ? 'Unknown Lead' : 'Unknown Client')}</span>
                     {client?.contactName && (
                       <span className="text-muted-foreground"> ({client.contactName})</span>
                     )}
@@ -645,6 +670,16 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                     >
                       Overview
                     </TabsTrigger>
+                    {isSalesStory && (
+                      <TabsTrigger
+                        value="numbers"
+                        className="bg-transparent p-0 pb-3 rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:shadow-none transition-all gap-1.5"
+                        data-testid="tab-numbers"
+                      >
+                        Daily numbers
+                        {!salesReport && <span className="h-2 w-2 rounded-full bg-primary" title="Not filed yet" />}
+                      </TabsTrigger>
+                    )}
                     {canEmail ? (
                       <>
                         <TabsTrigger
@@ -851,11 +886,19 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                                   <div className="flex items-center justify-between">
                                     <p className="text-sm font-medium">{comment.authorName || 'Unknown'}</p>
                                     <p className="text-xs text-muted-foreground">
-                                      {comment.createdAt ? format(new Date(comment.createdAt), 'MMM d, h:mm a') : ''}
+                                      {comment.createdAt ? format(new Date(comment.createdAt), 'MMM d, h:mm a') : ''}{comment.editedAt ? ' · edited' : ''}
                                     </p>
                                   </div>
                                   <div className="p-3 rounded-r-xl rounded-bl-xl bg-white/50 dark:bg-white/[0.08] text-sm border border-white/10 dark:border-white/10 shadow-sm space-y-2">
-                                    <MentionText body={comment.body} />
+                                    {editingComment?.id === comment.id ? (
+                                      <div className="space-y-2" data-testid={`comment-edit-box-${comment.id}`}>
+                                        <Textarea value={editingComment!.text} onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })} className="macos-input min-h-[90px] text-base sm:text-sm" autoFocus data-testid="input-edit-comment" />
+                                        <div className="flex gap-2 justify-end">
+                                          <Button type="button" variant="outline" className="min-h-[44px] px-4" onClick={() => setEditingComment(null)}>Cancel</Button>
+                                          <Button type="button" className="min-h-[44px] px-4" disabled={!editingComment!.text.trim() || editComment.isPending} onClick={() => editComment.mutate({ id: comment.id, body: editingComment!.text.trim() }, { onSuccess: () => setEditingComment(null) })} data-testid="button-save-comment"><Check className="h-4 w-4 mr-1.5" />Save</Button>
+                                        </div>
+                                      </div>
+                                    ) : <MentionText body={comment.body} />}
                                     {comment.attachmentData && comment.attachmentName && (
                                       <div className="mt-2 pt-2 border-t border-white/20 dark:border-white/10">
                                         {(() => {
@@ -880,6 +923,19 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                                       </div>
                                     )}
                                   </div>
+                                  {!comment.isSystem && editingComment?.id !== comment.id && (comment.authorId === (user as any)?.id || perms.manageAllRepeating(user as any)) && (
+                                    <div className="flex items-center gap-1 pt-0.5" data-testid={`comment-actions-${comment.id}`}>
+                                      {comment.authorId === (user as any)?.id && (
+                                        <Button type="button" variant="ghost" size="sm" className="min-h-[40px] px-2.5 text-xs gap-1.5 text-muted-foreground" onClick={() => setEditingComment({ id: comment.id, text: comment.body })} data-testid={`edit-comment-${comment.id}`}><Pencil className="h-3.5 w-3.5" />Edit</Button>
+                                      )}
+                                      {confirmCommentDelete === comment.id ? (<>
+                                        <Button type="button" variant="destructive" size="sm" className="min-h-[40px] px-3 text-xs" disabled={removeComment.isPending} onClick={() => { removeComment.mutate(comment.id); setConfirmCommentDelete(null); }} data-testid={`confirm-delete-comment-${comment.id}`}>Delete it</Button>
+                                        <Button type="button" variant="ghost" size="sm" className="min-h-[40px] px-3 text-xs" onClick={() => setConfirmCommentDelete(null)}>Keep</Button>
+                                      </>) : (
+                                        <Button type="button" variant="ghost" size="sm" className="min-h-[40px] px-2.5 text-xs gap-1.5 text-muted-foreground hover:text-destructive" onClick={() => setConfirmCommentDelete(comment.id)} data-testid={`delete-comment-${comment.id}`}><Trash2 className="h-3.5 w-3.5" />Delete</Button>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             ))
@@ -957,6 +1013,11 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
                     </TabsContent>
 
 
+                    {isSalesStory && (
+                      <TabsContent value="numbers" className="mt-0 outline-none max-w-2xl">
+                        <SalesReportForm storyId={story.id} storyTitle={story.title} occurrenceDate={(story as any).occurrenceDate} canEdit={canWorkOn} />
+                      </TabsContent>
+                    )}
                     <TabsContent value="email-soon" className="mt-0 outline-none">
                       <div className="flex flex-col items-center justify-center text-center gap-2 py-16 text-muted-foreground" data-testid="email-coming-soon">
                         <Mail className="h-10 w-10 opacity-40" />
@@ -1117,17 +1178,26 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <AlertDialogContent className="macos-panel">
           <AlertDialogHeader>
-            <AlertDialogTitle>{story.recurringTaskId ? "Skip this day?" : "Delete Story"}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {story.recurringTaskId
-                ? <>This removes only this day's copy of "{story.title}" (it won't come back today). The task still repeats on its next day. To stop it for good, use <b>Delete for good</b> under <b>Repeats</b> in this story.</>
-                : <>Are you sure you want to delete "{story.title}"? This will also delete all comments associated with this story. This action cannot be undone.</>}
+            <AlertDialogTitle>{story.recurringTaskId ? "Delete this repeating task?" : "Delete Story"}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              {story.recurringTaskId ? (
+                <div className="space-y-3 text-sm text-muted-foreground" data-testid="repeat-delete-choice">
+                  <p>"{story.title}" repeats. What do you want to do?</p>
+                  <p><b className="text-foreground">Delete for today only</b>: removes just {story.occurrenceDate ? `the ${story.occurrenceDate} copy` : "this copy"}. It comes back on its next day.</p>
+                  <p>
+                    <b className="text-foreground">Delete permanently</b>: stops the repeating task for everyone and removes its unfinished copies. Finished copies stay in history.
+                    {!canStopForGood && <span className="block mt-1">Only {giverName === 'Someone' ? 'the person who set it up' : giverName} or a founder can do this.</span>}
+                  </p>
+                </div>
+              ) : (
+                <p>Are you sure you want to delete "{story.title}"? This will also delete all comments associated with this story. This action cannot be undone.</p>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="gap-2 sm:gap-2">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={story.recurringTaskId ? "bg-amber-600 text-white hover:bg-amber-700" : "bg-destructive text-destructive-foreground hover:bg-destructive/90"}
               onClick={() => {
                 deleteStory(story.id);
                 setShowDeleteConfirm(false);
@@ -1135,8 +1205,21 @@ export function StoryModal({ story: initialStory, client, open, onOpenChange }: 
               }}
               data-testid="button-confirm-delete-story"
             >
-              {story.recurringTaskId ? "Skip this day" : "Delete"}
+              {story.recurringTaskId ? "Delete for today only" : "Delete"}
             </AlertDialogAction>
+            {story.recurringTaskId && canStopForGood && ruleOfStory && (
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={() => {
+                  stopForGood(ruleOfStory.id);
+                  setShowDeleteConfirm(false);
+                  onOpenChange(false);
+                }}
+                data-testid="button-delete-for-good"
+              >
+                Delete permanently
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

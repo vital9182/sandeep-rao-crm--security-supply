@@ -92,6 +92,8 @@ export function useConvertToLead() {
       queryClient.removeQueries({ queryKey: ['clients', id] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['stories'] });
+      queryClient.invalidateQueries({ queryKey: ['recurring-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['activity'] });
       toast({ title: "Client converted back to Lead successfully" });
     },
@@ -230,6 +232,26 @@ export function useCreateComment() {
     onError: (error: Error) => {
       toast({ title: "Failed to add comment", description: error.message, variant: "destructive" });
     },
+  });
+}
+
+export function useEditComment(storyId: string) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: string }) => commentsAPI.edit(id, body),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['comments', storyId] }); toast({ title: "Comment updated" }); },
+    onError: (error: Error) => toast({ title: "Could not edit the comment", description: error.message, variant: "destructive" }),
+  });
+}
+
+export function useDeleteComment(storyId: string) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (id: string) => commentsAPI.remove(id),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['comments', storyId] }); toast({ title: "Comment deleted" }); },
+    onError: (error: Error) => toast({ title: "Could not delete the comment", description: error.message, variant: "destructive" }),
   });
 }
 
@@ -497,8 +519,19 @@ export function useDeleteLead() {
   const { toast } = useToast();
   return useMutation({
     mutationFn: leadsAPI.delete,
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['leads'] }); toast({ title: "Lead deleted" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['leads'] }); queryClient.invalidateQueries({ queryKey: ['stories'] }); toast({ title: "Lead deleted" }); },
     onError: (e: Error) => toast({ title: "Failed to delete lead", description: e.message, variant: "destructive" }),
+  });
+}
+
+export function useConvertLeadToClient() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: ({ leadId, data }: { leadId: string; data: any }) => leadsAPI.convertToClient(leadId, data),
+    // Everything that showed the lead now shows the client
+    onSuccess: () => queryClient.invalidateQueries(),
+    onError: (e: Error) => toast({ title: "Failed to convert the lead", description: e.message, variant: "destructive" }),
   });
 }
 

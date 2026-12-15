@@ -13,6 +13,7 @@ const approvedLeaves = (requests: any[]): Leave[] =>
   requests.filter((r) => r.type === "leave" && r.status === "approved").map((r) => ({ userId: r.userId, startDate: r.startDate, endDate: r.endDate }));
 const storyRow = ({ rule, person, date: day, dueDate }: { rule: Rule; person: Person; date: string; dueDate: Date }) => ({
   clientId: rule.clientId,
+  leadId: rule.leadId ?? null,
   title: rule.title,
   description: rule.description,
   assignedTo: person.id,

@@ -1,5 +1,6 @@
 import { DragDropContext, Droppable, DropResult } from "@hello-pangea/dnd";
 import type { Story } from "@shared/schema";
+import { partyId } from "@shared/party";
 
 export type KanbanStatus = 'To Do' | 'In Progress' | 'Blocked' | 'Review' | 'Done';
 import { StoryCard } from "./StoryCard";
@@ -115,7 +116,7 @@ export function KanbanBoard({ stories, onStoryMove, onStoryClick, clients = [] }
                         story={story}
                         index={index}
                         onClick={onStoryClick}
-                        clientName={clientMap.get(story.clientId)}
+                        clientName={clientMap.get(partyId(story))}
                       />
                     ))}
                     {provided.placeholder}

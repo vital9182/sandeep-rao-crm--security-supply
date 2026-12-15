@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, uuid, numeric, jsonb, index, date, unique, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, uuid, numeric, jsonb, index, uniqueIndex, date, unique, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -26,13 +26,14 @@ export const users = pgTable("users", {
   team: text("team"),
   workPattern: text("work_pattern").notNull().default('mon-sat'), // mon-sat | mon-fri | all
   shareholdingPercent: numeric("shareholding_percent").default('0'),
+  leadDeskAccess: boolean("lead_desk_access").notNull().default(false), // may use the Lead Desk (founders, Chief of Staff, Sales lead always can)
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export type UpsertUser = typeof users.$inferInsert;
 export const insertUserSchema = createInsertSchema(users).omit({ createdAt: true, updatedAt: true });
-export const updateUserProfileSchema = createInsertSchema(users).pick({ firstName: true, lastName: true, userType: true, shareholdingPercent: true, team: true, workPattern: true }).partial();
+export const updateUserProfileSchema = createInsertSchema(users).pick({ firstName: true, lastName: true, userType: true, shareholdingPercent: true, team: true, workPattern: true, leadDeskAccess: true }).partial();
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type UpdateUserProfile = z.infer<typeof updateUserProfileSchema>;
 export type User = typeof users.$inferSelect;
@@ -67,7 +68,9 @@ export type Client = typeof clients.$inferSelect;
 // Stories table
 export const stories = pgTable("stories", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  clientId: uuid("client_id").references(() => clients.id, { onDelete: 'cascade' }).notNull(),
+  // Exactly one of clientId / leadId is set (database check): work for a client, or on a lead before the sale
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: 'cascade' }),
+  leadId: uuid("lead_id").references(() => leads.id, { onDelete: 'cascade' }),
   title: text("title").notNull(),
   description: text("description").notNull().default(''),
   assignedTo: varchar("assigned_to", { length: 255 }).references(() => users.id, { onDelete: 'set null' }),
@@ -97,6 +100,115 @@ export type InsertStory = z.infer<typeof insertStorySchema>;
 export type UpdateStory = z.infer<typeof updateStorySchema>;
 export type Story = typeof stories.$inferSelect;
 
+// Daily sales numbers (one report per person, product and day; also one per story)
+export const salesReports = pgTable("sales_reports", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  storyId: uuid("story_id").references(() => stories.id, { onDelete: 'set null' }),
+  userId: varchar("user_id", { length: 255 }).references(() => users.id, { onDelete: 'set null' }),
+  userName: text("user_name").notNull().default(''),
+  reportDate: varchar("report_date", { length: 10 }).notNull(), // India date the numbers are for
+  product: text("product").notNull().default('razorveda'),
+  calls: integer("calls"),
+  connected: integer("connected"), // "CD"
+  followUps: integer("follow_ups"),
+  converted: integer("converted"), // customers converted (not the same as orders taken)
+  orders: integer("orders"),
+  orderValue: numeric("order_value", { precision: 14, scale: 2 }),
+  demosBooked: integer("demos_booked"),
+  demosDone: integer("demos_done"),
+  targetValue: numeric("target_value", { precision: 14, scale: 2 }),
+  reason: text("reason"),
+  notes: text("notes"),
+  source: text("source").notNull().default('form'), // form | comment (imported from an older comment)
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("sales_reports_story_key").on(t.storyId),
+  uniqueIndex("sales_reports_person_day_key").on(t.userId, t.product, t.reportDate),
+  index("idx_sales_reports_date").on(t.reportDate),
+]);
+export type SalesReport = typeof salesReports.$inferSelect;
+
+// ---- Lead Desk: the Sales team's calling workspace ----
+export const salesLeads = pgTable("sales_leads", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  phone: text("phone").notNull(),
+  phoneKey: text("phone_key").notNull(), // digits only, +91 / 0 removed: one lead per phone
+  altPhone: text("alt_phone"),
+  email: text("email"),
+  company: text("company"),
+  source: text("source").notNull().default('Other'),
+  campaign: text("campaign"),
+  formAnswers: text("form_answers"),
+  receivedOn: varchar("received_on", { length: 10 }),
+  ownerId: varchar("owner_id", { length: 255 }).references(() => users.id, { onDelete: 'set null' }),
+  ownerName: text("owner_name"),
+  status: text("status").notNull().default('New'),
+  temperature: text("temperature"),
+  nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true }),
+  nextAction: text("next_action"),
+  demoAt: timestamp("demo_at", { withTimezone: true }), // the exact time of the booked demo
+  demoById: varchar("demo_by_id", { length: 255 }).references(() => users.id, { onDelete: 'set null' }),
+  demoByName: text("demo_by_name"),
+  nextStep: text("next_step"), // what the next contact is FOR
+  attemptsSinceConnect: integer("attempts_since_connect").notNull().default(0), // calls in a row that did not get through
+  demoEventId: text("demo_event_id"), // the Google Calendar event of a booked demo
+  demoEventLink: text("demo_event_link"),
+  demoReminderStage: integer("demo_reminder_stage").notNull().default(0), // 0 none, 1 an hour before, 2 fifteen minutes before, 3 demo time
+  frequency: integer("frequency").notNull().default(0), // touches logged (calls, WhatsApp, demos, notes)
+  connectedCount: integer("connected_count").notNull().default(0),
+  lastTouchAt: timestamp("last_touch_at", { withTimezone: true }),
+  lastOutcome: text("last_outcome"),
+  wonAt: timestamp("won_at", { withTimezone: true }),
+  importId: uuid("import_id"),
+  createdBy: varchar("created_by", { length: 255 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("sales_leads_phone_key").on(t.phoneKey),
+  index("idx_sales_leads_owner").on(t.ownerId),
+  index("idx_sales_leads_status").on(t.status),
+  index("idx_sales_leads_follow_up").on(t.nextFollowUpAt),
+]);
+export type SalesLead = typeof salesLeads.$inferSelect;
+
+export const salesLeadActivities = pgTable("sales_lead_activities", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  leadId: uuid("lead_id").references(() => salesLeads.id, { onDelete: 'cascade' }).notNull(),
+  userId: varchar("user_id", { length: 255 }).references(() => users.id, { onDelete: 'set null' }),
+  userName: text("user_name").notNull().default(''),
+  at: timestamp("at", { withTimezone: true }).defaultNow().notNull(), // stamped by the server when saved
+  kind: text("kind").notNull().default('call'), // call | whatsapp | demo | note | import
+  outcome: text("outcome"),
+  note: text("note"),
+  statusAfter: text("status_after"),
+  temperatureAfter: text("temperature_after"),
+  nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true }),
+  demoAt: timestamp("demo_at", { withTimezone: true }),
+  nextStep: text("next_step"),
+  source: text("source").notNull().default('app'), // app | import
+}, (t) => [
+  index("idx_sales_lead_activities_lead").on(t.leadId, t.at),
+  index("idx_sales_lead_activities_user_day").on(t.userId, t.at),
+  index("idx_sales_lead_activities_at").on(t.at),
+]);
+export type SalesLeadActivity = typeof salesLeadActivities.$inferSelect;
+
+export const salesLeadImports = pgTable("sales_lead_imports", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id", { length: 255 }).references(() => users.id, { onDelete: 'set null' }),
+  userName: text("user_name").notNull().default(''),
+  fileName: text("file_name"),
+  mode: text("mode").notNull().default('file'),
+  rowsRead: integer("rows_read").notNull().default(0),
+  added: integer("added").notNull().default(0),
+  duplicates: integer("duplicates").notNull().default(0),
+  skipped: integer("skipped").notNull().default(0),
+  report: jsonb("report"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 // Comments table
 export const comments = pgTable("comments", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -109,9 +221,10 @@ export const comments = pgTable("comments", {
   attachmentType: text("attachment_type"),
   attachmentData: text("attachment_data"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  editedAt: timestamp("edited_at"),
 }, (table) => [index("idx_comments_story_id").on(table.storyId)]);
 
-export const insertCommentSchema = createInsertSchema(comments).omit({ id: true, createdAt: true });
+export const insertCommentSchema = createInsertSchema(comments).omit({ id: true, createdAt: true, editedAt: true });
 export type InsertComment = z.infer<typeof insertCommentSchema>;
 export type Comment = typeof comments.$inferSelect;
 
@@ -197,7 +310,7 @@ export type InternalDocument = typeof internalDocuments.$inferSelect;
 export const sentEmails = pgTable("sent_emails", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   storyId: uuid("story_id").references(() => stories.id, { onDelete: 'cascade' }).notNull(),
-  clientId: uuid("client_id").references(() => clients.id, { onDelete: 'cascade' }).notNull(),
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: 'cascade' }), // null for a lead's story
   sentById: varchar("sent_by_id", { length: 255 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
   recipientEmail: text("recipient_email"),
   recipientName: text("recipient_name"),
@@ -342,7 +455,8 @@ export type LeadComment = typeof leadComments.$inferSelect;
 // Repeating tasks: a rule that creates a fresh story every day / week / month (founders manage these)
 export const recurringTasks = pgTable("recurring_tasks", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  clientId: uuid("client_id").references(() => clients.id, { onDelete: 'cascade' }).notNull(),
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: 'cascade' }),
+  leadId: uuid("lead_id").references(() => leads.id, { onDelete: 'cascade' }),
   title: text("title").notNull(),
   description: text("description").notNull().default(''),
   priority: text("priority").notNull().default('Medium'),
@@ -380,7 +494,8 @@ export const mentionDone = pgTable("mention_done", {
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date");
 export const recurringTaskInputSchema = z.object({
-  clientId: z.string().uuid("Choose a client"),
+  clientId: z.string().uuid("Choose a client or lead").nullable().optional(),
+  leadId: z.string().uuid("Choose a client or lead").nullable().optional(),
   title: z.string().trim().min(1, "Give the task a title").max(200),
   description: z.string().trim().max(5000).default(''),
   priority: z.enum(['Low', 'Medium', 'High']).default('Medium'),
@@ -396,6 +511,7 @@ export const recurringTaskInputSchema = z.object({
   team: z.string().nullable().optional(),
   excludeIds: z.array(z.string()).default([]),
 }).superRefine((v, ctx) => {
+  if (!v.clientId === !v.leadId) ctx.addIssue({ code: 'custom', message: 'Choose a client or a lead', path: ['clientId'] });
   if (v.repeat === 'weekly' && !(v.weekdays && v.weekdays.length) && (v.weekday === null || v.weekday === undefined)) ctx.addIssue({ code: 'custom', message: 'Pick at least one day', path: ['weekdays'] });
   if (v.repeat === 'monthly' && !v.monthDay) ctx.addIssue({ code: 'custom', message: 'Pick the day of the month', path: ['monthDay'] });
   if (!v.team && v.assigneeIds.length === 0) ctx.addIssue({ code: 'custom', message: 'Choose who this is for (a person or a whole team)', path: ['assigneeIds'] });
@@ -448,3 +564,14 @@ export const employeeRequestInputSchema = z.object({
 });
 export type EmployeeRequestInput = z.infer<typeof employeeRequestInputSchema>;
 export type EmployeeRequest = typeof employeeRequests.$inferSelect;
+
+// Manual present/absent marks (one per person and day). No mark = worked out from the person's daily stories.
+export const attendanceMarks = pgTable("attendance_marks", {
+  userId: varchar("user_id", { length: 255 }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  markDate: varchar("mark_date", { length: 10 }).notNull(),
+  mark: text("mark").notNull(), // absent | present
+  markedBy: varchar("marked_by", { length: 255 }),
+  markedByName: text("marked_by_name"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.markDate] })]);
+export type AttendanceMark = typeof attendanceMarks.$inferSelect;

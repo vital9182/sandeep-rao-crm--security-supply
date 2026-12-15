@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, Plus, Pause, Play, Trash2, Repeat } from "lucide-react";
 import { useIsFounder, useAuth } from "@/lib/auth";
 import { perms } from "@shared/roles";
-import { useClients, useUsers } from "@/lib/queries";
+import { useUsers } from "@/lib/queries";
+import { useParties } from "@/lib/parties";
 import { useRecurringTasks, useToggleRecurringTask, useDeleteRecurringTask } from "@/lib/serviceQueries";
 import { RestrictedNotice } from "@/components/RestrictedNotice";
 import { fullName } from "@/lib/assignee";
@@ -24,14 +25,13 @@ export function RepeatingTaskList() {
   const isFounder = useIsFounder();
   const { user } = useAuth();
   const { data: tasks = [], isLoading } = useRecurringTasks(true);
-  const { data: clients = [] } = useClients();
+  const { labelOf } = useParties();
   const { data: users = [] } = useUsers();
   const toggle = useToggleRecurringTask();
   const remove = useDeleteRecurringTask();
   const [confirming, setConfirming] = useState<string | null>(null);
 
 
-  const clientName = (id: string) => (clients as any[]).find((c) => c.id === id)?.name || "Client";
   const who = (t: RecurringTask) =>
     t.team ? `Everyone in ${t.team}${(t.excludeIds || []).length ? ` except ${(t.excludeIds || []).map((id) => fullName((users as any[]).find((u) => u.id === id)) || "someone").join(", ")}` : ""}` : t.assigneeIds.map((id) => fullName((users as any[]).find((u) => u.id === id)) || "Unknown").join(", ");
 
@@ -54,7 +54,7 @@ export function RepeatingTaskList() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold break-words flex items-center gap-2"><Repeat className="h-4 w-4 text-primary shrink-0" />{t.title}</p>
-                  <p className="text-xs text-muted-foreground">{clientName(t.clientId)}</p>
+                  <p className="text-xs text-muted-foreground">{labelOf(t)}</p>
                 </div>
                 <Badge variant="outline" className={cn("shrink-0", t.active ? "border-green-300 dark:border-green-500/40 text-green-700 dark:text-green-300" : "border-border text-foreground/80")}>{t.active ? "Active" : "Paused"}</Badge>
               </div>
@@ -68,9 +68,9 @@ export function RepeatingTaskList() {
                   {t.active ? <><Pause className="h-4 w-4" />Pause</> : <><Play className="h-4 w-4" />Resume</>}
                 </Button>
                 {!(isFounder || perms.manageAllRepeating(user as any) || (t as any).createdBy === (user as any)?.id) ? null : confirming === t.id ? (
-                  <Button variant="destructive" className="h-10 flex-1" onClick={() => { remove.mutate(t.id); setConfirming(null); }} data-testid={`confirm-delete-${t.title}`}>Delete for good (also its open copies)</Button>
+                  <Button variant="destructive" className="h-10 flex-1" onClick={() => { remove.mutate(t.id); setConfirming(null); }} data-testid={`confirm-delete-${t.title}`}>Delete permanently (also its open copies)</Button>
                 ) : (
-                  <Button variant="outline" className="h-10 w-12 text-destructive" aria-label={`Delete ${t.title} for good`} title="Delete for good" onClick={() => setConfirming(t.id)}><Trash2 className="h-4 w-4" /></Button>
+                  <Button variant="outline" className="h-10 w-12 text-destructive" aria-label={`Delete ${t.title} permanently`} title="Delete permanently" onClick={() => setConfirming(t.id)}><Trash2 className="h-4 w-4" /></Button>
                 )}
               </div>
             </CardContent>

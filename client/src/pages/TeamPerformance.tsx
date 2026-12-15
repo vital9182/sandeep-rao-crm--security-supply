@@ -127,6 +127,6 @@ function TeamPerformanceContent() {
 
 export default function TeamPerformance() {
   const canView = useCanViewTeamStats();
-  if (!canView) return <RestrictedNotice message="Team performance is available to founders, the Chief of Staff and HR only." />;
+  if (!canView) return <RestrictedNotice message="Team performance is available to founders and the Chief of Staff only." />;
   return <TeamPerformanceContent />;
 }

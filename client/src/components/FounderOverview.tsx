@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Eye, AlertTriangle, Ban, UserX, CalendarClock, CheckCircle2, MessageSquare, Repeat } from "lucide-react";
 import { useOverview, type Health, type PersonRow } from "@/lib/overviewQueries";
 import type { Period } from "@shared/istDate";
-import type { Story, Client } from "@shared/schema";
+import type { Story } from "@shared/schema";
+import { useParties } from "@/lib/parties";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow, format, differenceInCalendarDays } from "date-fns";
 
@@ -58,7 +59,8 @@ function Placeholder({ h }: { h: string }) {
  * Order: what needs attention -> the numbers -> teams -> people -> late work -> missed routines -> review and comments.
  * Mornings (before 12 PM) open on yesterday's results, since "today" has barely started.
  */
-export function FounderOverview({ title = "Company overview", stories = [], clients = [] }: { title?: string; stories?: Story[]; clients?: Client[] }) {
+export function FounderOverview({ title = "Company overview", stories = [] }: { title?: string; stories?: Story[] }) {
+  const { labelOf, pathOf } = useParties();
   const [period, setPeriod] = useState<P>(() => (new Date().getHours() < 12 ? "yesterday" : "today"));
   const [rangeFrom, setRangeFrom] = useState(() => ymdLocal(new Date(Date.now() - 6 * 86400000)));
   const [rangeTo, setRangeTo] = useState(() => ymdLocal(new Date()));
@@ -89,7 +91,6 @@ export function FounderOverview({ title = "Company overview", stories = [], clie
       .sort((a, b) => b.days - a.days);
   }, [stories, peopleIds]);
   const blockedCount = stuck.filter((x) => x.blocked).length;
-  const clientName = (id: string) => clients.find((c) => c.id === id)?.name || "";
   const personName = (id?: string | null) => data?.people.find((p) => p.id === id)?.name || "";
 
   const visibleTeams = (data?.teams || []).filter((t) => t.team !== "No team set" || t.planned > 0 || t.completed > 0 || t.overdue > 0);
@@ -242,7 +243,7 @@ export function FounderOverview({ title = "Company overview", stories = [], clie
                   <button key={s.id} type="button" onClick={() => setLocation(`/global-kanban?story=${s.id}`)} className="w-full grid grid-cols-[1fr_auto] gap-2 items-center text-left rounded-lg px-2 py-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] min-h-[44px]">
                     <span className="min-w-0">
                       <span className="block text-sm font-medium truncate">{s.title}</span>
-                      <span className="block text-xs text-muted-foreground truncate">{personName(s.assignedTo)} · {clientName(s.clientId)}</span>
+                      <span className="block text-xs text-muted-foreground truncate">{personName(s.assignedTo)} · {labelOf(s)}</span>
                     </span>
                     <span className={cn("text-xs font-semibold whitespace-nowrap", blocked ? "text-orange-600 dark:text-orange-300" : "text-red-600 dark:text-red-300")}>
                       {blocked ? `Blocked${days ? ` ${days}d` : " today"}` : days ? `${days}d late` : "Late today"}
@@ -292,7 +293,7 @@ export function FounderOverview({ title = "Company overview", stories = [], clie
               <CardContent className="space-y-0.5 p-2 sm:p-3 pt-0 max-h-[360px] overflow-y-auto">
                 {data.recentComments.length === 0 && <p className="text-sm text-muted-foreground px-2">No comments {word}.</p>}
                 {data.recentComments.slice(0, 10).map((c) => (
-                  <button key={c.id} onClick={() => setLocation(c.storyId ? `/global-kanban?story=${c.storyId}` : `/clients/${c.clientId}`)} className="w-full text-left rounded-lg px-2 py-2 hover:bg-black/5 dark:hover:bg-white/10 min-h-[44px]">
+                  <button key={c.id} onClick={() => setLocation(c.storyId ? `/global-kanban?story=${c.storyId}` : pathOf(c))} className="w-full text-left rounded-lg px-2 py-2 hover:bg-black/5 dark:hover:bg-white/10 min-h-[44px]">
                     <span className="block text-sm break-words line-clamp-2"><b>{c.author}</b>: {c.body}</span>
                     <span className="block text-xs text-muted-foreground truncate">{c.storyTitle} · {formatDistanceToNow(new Date(c.at), { addSuffix: true })}</span>
                   </button>

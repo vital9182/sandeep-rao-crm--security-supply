@@ -9,6 +9,10 @@ import { isAssignedTo } from "@/lib/assignee";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import type { Client, Story } from "@shared/schema";
+import { useParties } from "@/lib/parties";
+import { SalesToday } from "@/components/SalesToday";
+import { DeskToday } from "@/components/DeskToday";
+import { perms } from "@shared/roles";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -58,7 +62,7 @@ export function MyWork({ stories, clients }: { stories: Story[]; clients: Client
       doneToday: given.filter((s) => s.status === "Done" && new Date(s.updatedAt as any).getTime() >= dayStart.getTime()).length,
     };
     const byTemp = Object.fromEntries(
-      TEMPS.map(({ stage }) => [stage, open.filter((s) => stageOf.get(s.clientId) === stage).length]),
+      TEMPS.map(({ stage }) => [stage, open.filter((s) => stageOf.get(s.clientId ?? "") === stage).length]),
     );
     const upNext = [...open]
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
@@ -71,7 +75,7 @@ export function MyWork({ stories, clients }: { stories: Story[]; clients: Client
     return { delegated, overdue: overdue.length, dueToday: dueToday.length, doneToday: doneToday.length, waiting: waiting.length, boards, byTemp, upNext, stageOf, clientsByTemp, myClients: myClients.length, dayStart: dayStart.toISOString() };
   }, [stories, clients, user]);
 
-  const clientName = (id: string) => clients.find((c) => c.id === id)?.name ?? "Client";
+  const { labelOf } = useParties();
 
   // Every number opens the stories behind it on the Global Board (mine=1: always the person's own)
   const mineBoard = (q = "") => `/global-kanban?mine=1${q ? "&" + q : ""}`;
@@ -118,6 +122,9 @@ export function MyWork({ stories, clients }: { stories: Story[]; clients: Client
   return (
     <section className="space-y-3" data-testid="my-work">
       <h2 className="text-lg font-semibold tracking-tight">My day</h2>
+
+      {perms.leadDeskAccess(user as any) && <DeskToday />}
+      {(user as any)?.team === "Sales" && <SalesToday />}
 
       {delegatesMost && delegatedBlock}
 
@@ -189,7 +196,7 @@ export function MyWork({ stories, clients }: { stories: Story[]; clients: Client
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium truncate">{s.title}</span>
-                    <span className="block text-xs text-muted-foreground truncate">{clientName(s.clientId)}</span>
+                    <span className="block text-xs text-muted-foreground truncate">{labelOf(s)}</span>
                   </span>
                   <span className={cn("text-xs shrink-0", late ? "text-red-600 dark:text-red-300 font-semibold" : "text-muted-foreground")}>
                     {format(new Date(s.dueDate), "d MMM")}

@@ -30,8 +30,12 @@ export const useCreateRecurringTask = () =>
   useInvalidating((v: any) => call<{ task: RecurringTask; created: number }>("POST", "/api/recurring-tasks", v), (d) => (d.created > 0 ? `Repeating task saved. ${d.created} task${d.created === 1 ? "" : "s"} created for today.` : "Repeating task saved."), "Could not save the repeating task");
 export const useToggleRecurringTask = () =>
   useInvalidating(({ id, active }: { id: string; active: boolean }) => call("PATCH", `/api/recurring-tasks/${id}`, { active }), () => "Updated", "Could not update");
+export const useUpdateRecurringTask = () =>
+  useInvalidating(({ id, data }: { id: string; data: any }) => call("PATCH", `/api/recurring-tasks/${id}`, data), () => "Repeat saved. New copies follow it from now on.", "Could not save the repeat");
+export const useMakeOneTime = () =>
+  useInvalidating(({ id, storyId }: { id: string; storyId: string }) => call<{ removed: number }>("POST", `/api/recurring-tasks/${id}/make-one-time`, { storyId }), () => "This is now a one-time task. It will not repeat.", "Could not make it one-time");
 export const useDeleteRecurringTask = () =>
-  useInvalidating((id: string) => call("DELETE", `/api/recurring-tasks/${id}`), () => "Repeating task deleted for good. Its unfinished copies are gone; finished ones stay in history.", "Could not delete");
+  useInvalidating((id: string) => call("DELETE", `/api/recurring-tasks/${id}`), () => "Repeating task deleted permanently. Its unfinished copies are gone; finished ones stay in history.", "Could not delete");
 
 // ---- personal notifications (the bell) ----
 export type NotificationRow = { id: string; type: string; title: string; message: string; link: string | null; entityType?: string | null; entityId?: string | null; isRead: boolean; createdAt: string };

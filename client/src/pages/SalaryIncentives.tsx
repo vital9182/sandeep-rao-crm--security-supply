@@ -104,12 +104,12 @@ export default function SalaryIncentives() {
   const [incentiveForm, setIncentiveForm] = useState({ amount: "", type: "bonus", description: "", period: getCurrentPeriod(), notes: "" });
 
   if (!canViewPayroll) {
-    return <RestrictedNotice message="Salary and incentives are available to owners and HR only." />;
+    return <RestrictedNotice message="Salary and incentives are available to founders, the Chief of Staff and accountants only." />;
   }
 
   // --- Add Employee ---
   function saveEmployee() {
-    if (!empForm.firstName || !empForm.lastName) return toast({ title: "First and last name required", variant: "destructive" });
+    if (!empForm.firstName.trim() || !empForm.email.trim()) return toast({ title: "First name and email are required", variant: "destructive" });
     createEmployee(empForm, {
       onSuccess: () => { setAddEmpOpen(false); setEmpForm({ firstName: "", lastName: "", email: "", userType: "employee" }); toast({ title: "Employee added" }); },
       onError: (e: any) => toast({ title: "Failed to add employee", description: e.message, variant: "destructive" }),
@@ -465,12 +465,12 @@ export default function SalaryIncentives() {
                 <Input placeholder="e.g. Rahul" value={empForm.firstName} onChange={e => setEmpForm(f => ({ ...f, firstName: e.target.value }))} />
               </div>
               <div className="space-y-1.5">
-                <Label>Last Name *</Label>
+                <Label>Last Name (optional)</Label>
                 <Input placeholder="e.g. Sharma" value={empForm.lastName} onChange={e => setEmpForm(f => ({ ...f, lastName: e.target.value }))} />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Email</Label>
+              <Label>Email *</Label>
               <Input type="email" placeholder="rahul@company.com" value={empForm.email} onChange={e => setEmpForm(f => ({ ...f, email: e.target.value }))} />
             </div>
             <div className="space-y-1.5">

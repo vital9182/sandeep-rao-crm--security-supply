@@ -17,6 +17,8 @@ import { MyWork } from "@/components/MyWork";
 import { FounderOverview } from "@/components/FounderOverview";
 import { perms } from "@shared/roles";
 import { AnnouncementTicker } from "@/components/AnnouncementTicker";
+import { SalesGlance } from "@/components/SalesToday";
+import { AttendanceCalendar } from "@/components/AttendanceCalendar";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -34,9 +36,9 @@ export default function Dashboard() {
   const { data: revenueTargets = [] } = useRevenueTargets({ enabled: canViewFinance });
   const { mutate: upsertTarget } = useUpsertRevenueTarget();
   type DashTab = 'team' | 'me' | 'business';
-  const [tab, setTab] = useState<DashTab>(() => {
+  const [tab, setTab] = useState<DashTab | null>(() => {
     try { const v = localStorage.getItem('dashboard-tab'); if (v === 'team' || v === 'me' || v === 'business') return v; } catch { /* private mode */ }
-    return 'team';
+    return null; // nothing chosen yet: each role gets the tab that matters most to it
   });
   const [editingTarget, setEditingTarget] = useState(false);
   const [targetInput, setTargetInput] = useState('');
@@ -128,7 +130,9 @@ export default function Dashboard() {
     { id: 'me' as const, label: 'My day' },
     ...(showBusiness ? [{ id: 'business' as const, label: 'Business' }] : []),
   ];
-  const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
+  // Managers open on the team, finance people on the business numbers, everyone else on their own day
+  const defaultTab: DashTab = showTeam ? 'team' : canViewFinance && showBusiness ? 'business' : 'me';
+  const activeTab = tab && tabs.some((t) => t.id === tab) ? tab : tabs.some((t) => t.id === defaultTab) ? defaultTab : tabs[0].id;
   const pickTab = (t: DashTab) => { setTab(t); try { localStorage.setItem('dashboard-tab', t); } catch { /* private mode */ } };
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -153,9 +157,15 @@ export default function Dashboard() {
         </div>
       )}
 
+      {perms.viewSales(user as any) && activeTab !== 'me' && <SalesGlance />}
+
+      {activeTab === 'team' && <AttendanceCalendar />}
+
       {activeTab === 'team' && (
-        <FounderOverview title={canViewOverview ? 'Company' : `Team · ${(user as any)?.team}`} stories={stories} clients={clients} />
+        <FounderOverview title={canViewOverview ? 'Company' : `Team · ${(user as any)?.team}`} stories={stories} />
       )}
+
+      {activeTab === 'me' && <AttendanceCalendar mineOnly myId={(user as any)?.id} />}
 
       {activeTab === 'me' && <MyWork stories={stories} clients={clients} />}
 

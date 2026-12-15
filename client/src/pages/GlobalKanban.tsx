@@ -28,6 +28,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { format, differenceInHours, startOfDay, addDays, endOfWeek } from "date-fns";
 import { getStoryBottleneck } from "@/lib/bottleneck";
 import type { Client, Story } from "@shared/schema";
+import { partyId } from "@shared/party";
+import { useParties } from "@/lib/parties";
 
 type KanbanStatus = 'To Do' | 'In Progress' | 'Blocked' | 'Review' | 'Done';
 
@@ -170,9 +172,9 @@ export default function GlobalKanban() {
   const pickedInitialTab = useRef(false);
   const statusFromUrl = useRef(false);
 
-  const clientMap = useMemo(() => {
-    return new Map(clients.map((c: any) => [c.id, c.name]));
-  }, [clients]);
+  // Clients and leads: a story belongs to one of them
+  const { parties, of: partyOf } = useParties();
+  const clientMap = useMemo(() => new Map(parties.map((p) => [p.id, p.label])), [parties]);
 
   const searchString = useSearch();
   const assigneeFilter = useMemo(() => {
@@ -236,6 +238,7 @@ export default function GlobalKanban() {
   }, [dueFilter, dueFrom, dueTo]);
   useEffect(() => { setScope(scopeParam); }, [scopeParam]);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false); // phones: filters fold away until asked for
   const [clientSearch, setClientSearch] = useState("");
   const [assigneeSearch, setAssigneeSearch] = useState("");
 
@@ -247,10 +250,7 @@ export default function GlobalKanban() {
     }
   }, [assigneeFilter]);
 
-  const selectedClient = useMemo(() => {
-    if (!selectedStory) return null;
-    return clients.find((c: any) => c.id === selectedStory.clientId) || null;
-  }, [selectedStory, clients]);
+  const selectedClient = partyOf(selectedStory);
 
   // Unique assignee names from the internal team panel
   const uniqueAssigneeNames = useMemo(() => {
@@ -265,7 +265,7 @@ export default function GlobalKanban() {
   const storiesCountPerClient = useMemo(() => {
     const counts: Record<string, number> = {};
     stories.forEach((s: Story) => {
-      counts[s.clientId] = (counts[s.clientId] || 0) + 1;
+      counts[partyId(s)] = (counts[partyId(s)] || 0) + 1;
     });
     return counts;
   }, [stories]);
@@ -320,7 +320,7 @@ export default function GlobalKanban() {
         const owner = (users as any[]).find((u) => isAssignedTo(story, u));
         if (!owner || !filterTeams.includes(owner.team)) return false;
       }
-      if (filterClientIds.length > 0 && !filterClientIds.includes(story.clientId)) return false;
+      if (filterClientIds.length > 0 && !filterClientIds.includes(partyId(story))) return false;
       if (scope === 'done' && story.status !== 'Done') return false;
       if (scope === 'open' && story.status === 'Done') return false;
       if (scope === 'overdue' && (story.status === 'Done' || !story.dueDate || new Date(story.dueDate).getTime() >= Date.now())) return false;
@@ -413,10 +413,10 @@ export default function GlobalKanban() {
 
   // Options for the two filter dropdowns. Clients: only those that have stories on this board
   // (so an employee only sees the clients they work on), most stories first.
-  const clientOptions = useMemo(() => clients
-    .filter((c: any) => (storiesCountPerClient[c.id] || 0) > 0)
-    .map((c: any) => ({ value: c.id, label: c.name, count: storiesCountPerClient[c.id] || 0 }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)), [clients, storiesCountPerClient]);
+  const clientOptions = useMemo(() => parties
+    .filter((p) => (storiesCountPerClient[p.id] || 0) > 0)
+    .map((p) => ({ value: p.id, label: p.label, count: storiesCountPerClient[p.id] || 0 }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)), [parties, storiesCountPerClient]);
   const assigneeOptions = useMemo(() => uniqueAssigneeNames
     .map((name) => ({ value: name, label: name, count: storiesCountPerAssignee[name] || 0 }))
     .sort((a, b) => a.label.localeCompare(b.label)), [uniqueAssigneeNames, storiesCountPerAssignee]);
@@ -594,7 +594,7 @@ export default function GlobalKanban() {
           </div>
 
           <Button
-            className="flex-1 sm:flex-none gap-2 shadow-lg shadow-primary/20 bg-primary hover:bg-primary/90 text-white dark:text-primary-foreground shrink-0"
+            className="hidden sm:inline-flex gap-2 shadow-lg shadow-primary/20 bg-primary hover:bg-primary/90 text-white dark:text-primary-foreground shrink-0"
             onClick={() => setIsCreateOpen(true)}
           >
             <Plus className="h-4 w-4" />
@@ -634,9 +634,15 @@ export default function GlobalKanban() {
       )}
 
       {/* Simple filters: clients, who assigned it, due date, and (for managers) teams and people */}
-      <div className="flex flex-wrap items-center gap-2" data-testid="board-filters">
+      <button type="button" onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen} data-testid="toggle-filters"
+        className="sm:hidden inline-flex items-center gap-2 h-11 w-fit rounded-xl border border-border bg-background px-4 text-sm font-medium">
+        <Filter className="h-4 w-4" />
+        Filters
+        {activeFilterCount > 0 && <span className="rounded-full bg-primary text-white text-[11px] min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center">{activeFilterCount}</span>}
+      </button>
+      <div className={cn("flex-wrap items-center gap-2", filtersOpen ? "flex" : "hidden sm:flex")} data-testid="board-filters">
         <MultiPicker
-          allLabel="All clients"
+          allLabel="All clients & leads"
           noun="client"
           options={clientOptions}
           selected={filterClientIds}
@@ -775,7 +781,7 @@ export default function GlobalKanban() {
                       isAssignedTo(story, u)
                     );
 
-                    const clientName = clientMap.get(story.clientId) || "Unknown Client";
+                    const clientName = clientMap.get(partyId(story)) || "Unknown Client";
 
                     return (
                       <Card 

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useState, useEffect } from "react";
@@ -11,7 +11,7 @@ import { Loader2, Calendar as CalendarIcon, Check, ChevronsUpDown, User } from "
 import { Calendar } from "@/components/ui/calendar";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { useClients, useCreateStory, useUsers } from "@/lib/queries";
+import { useClients, useLeads, useCreateStory, useUsers } from "@/lib/queries";
 import { useAuth, useIsFounder } from "@/lib/auth";
 import { perms } from "@shared/roles";
 import { useCreateRecurringTask } from "@/lib/serviceQueries";
@@ -31,10 +31,13 @@ interface CreateStoryModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultClientId?: string;
+  defaultLeadId?: string; // opened from a lead's page: a task before the sale
 }
 
-export function CreateStoryModal({ open, onOpenChange, defaultClientId }: CreateStoryModalProps) {
+export function CreateStoryModal({ open, onOpenChange, defaultClientId, defaultLeadId }: CreateStoryModalProps) {
   const { data: clients = [] } = useClients();
+  const { data: leads = [] } = useLeads();
+  const defaultPartyId = defaultClientId || defaultLeadId || "";
   const { mutate: createStory, isPending } = useCreateStory();
   const { user } = useAuth();
   const isFounder = useIsFounder();
@@ -55,7 +58,12 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
   const [excluded, setExcluded] = useState<string[]>([]); // team members who should NOT get the repeating task
   const [error, setError] = useState("");
   const { data: users = [] } = useUsers();
-  const [clientId, setClientId] = useState(defaultClientId || "");
+  // The chosen client or lead
+  const [selectedId, setSelectedId] = useState(defaultPartyId);
+  const isLead = (leads as any[]).some((l) => l.id === selectedId) || (!!selectedId && selectedId === defaultLeadId);
+  const party = isLead ? { clientId: null, leadId: selectedId } : { clientId: selectedId, leadId: null };
+  // Lost leads need no more work
+  const openLeads = (leads as any[]).filter((l) => l.stage !== "Lost" || l.id === defaultLeadId);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("Medium");
@@ -65,15 +73,15 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
 
   useEffect(() => {
     if (open) {
-      if (defaultClientId) {
-        setClientId(defaultClientId);
+      if (defaultPartyId) {
+        setSelectedId(defaultPartyId);
       }
     }
-  }, [open, defaultClientId]);
+  }, [open, defaultPartyId]);
 
   const resetForm = () => {
     setExcluded([]);
-    setClientId(defaultClientId || "");
+    setSelectedId(defaultPartyId);
     setTitle("");
     setDescription("");
     setPriority("Medium");
@@ -83,7 +91,7 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
   };
 
   const handleSubmit = () => {
-    if (!clientId || !title.trim()) {
+    if (!selectedId || !title.trim()) {
       return;
     }
 
@@ -98,7 +106,7 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
       if (leadTeam && forTeam === "person" && assignedTo !== user?.id && (users as any[]).find((u) => u.id === assignedTo)?.team !== leadTeam)
         return setError(`Choose someone in the ${leadTeam} team.`);
       createRecurring({
-        clientId, title: title.trim(), description: description.trim(), priority, repeat,
+        ...party, title: title.trim(), description: description.trim(), priority, repeat,
         weekday: repeat === "weekly" ? [...days].sort()[0] : null,
         weekdays: repeat === "weekly" ? [...days].sort() : null,
         monthDay: repeat === "monthly" ? Number(monthDay) : null,
@@ -127,7 +135,7 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
     }
 
     createStory({
-      clientId,
+      ...party,
       title: title.trim(),
       description: description.trim(),
       priority,
@@ -146,7 +154,7 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
     });
   };
 
-  const isValid = clientId && title.trim();
+  const isValid = selectedId && title.trim();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -161,20 +169,32 @@ export function CreateStoryModal({ open, onOpenChange, defaultClientId }: Create
         <div className="p-4 sm:p-6 space-y-6 bg-white/30 dark:bg-white/[0.05]">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>Client *</Label>
-              <Select value={clientId} onValueChange={setClientId}>
+              <Label>Client or lead *</Label>
+              <Select value={selectedId} onValueChange={setSelectedId}>
                 <SelectTrigger className="macos-input" data-testid="select-story-client">
-                  <SelectValue placeholder="Select client" />
+                  <SelectValue placeholder="Select client or lead" />
                 </SelectTrigger>
                 <SelectContent>
-                  {clients.length === 0 ? (
+                  {clients.length === 0 && openLeads.length === 0 && (
                     <div className="py-2 px-3 text-sm text-muted-foreground">
-                      No clients available. Create a client first.
+                      No clients or leads yet. Create one first.
                     </div>
-                  ) : (
-                    clients.map((client: ClientData) => (
-                      <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
-                    ))
+                  )}
+                  {clients.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Clients</SelectLabel>
+                      {clients.map((client: ClientData) => (
+                        <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {openLeads.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Leads (before the sale)</SelectLabel>
+                      {openLeads.map((lead: ClientData) => (
+                        <SelectItem key={lead.id} value={lead.id}>{lead.name}</SelectItem>
+                      ))}
+                    </SelectGroup>
                   )}
                 </SelectContent>
               </Select>

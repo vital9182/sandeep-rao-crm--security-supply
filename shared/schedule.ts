@@ -15,7 +15,8 @@ export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
 
 export type Rule = {
   id: string;
-  clientId: string;
+  clientId: string | null;
+  leadId?: string | null;
   title: string;
   description: string;
   priority: string;

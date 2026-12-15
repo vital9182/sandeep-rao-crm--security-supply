@@ -1,0 +1,7 @@
+@media print {
+  body { background: #fff !important; }
+  body > *:not(.print-root) { display: none !important; }
+  .print-root { position: static !important; overflow: visible !important; background: none !important; padding: 0 !important; }
+  .print-root .no-print { display: none !important; }
+  .print-root .print-page { box-shadow: none !important; max-width: none !important; padding: 0 !important; }
+}

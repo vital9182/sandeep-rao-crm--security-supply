@@ -9,10 +9,14 @@ import { ZodError } from "zod";
 import { computeOverview, nameOf } from "./lib/overview.js";
 import { isPeriod, periodRange, istDate, addDays, endOfDayIfDateOnly, type Period } from "../shared/istDate.js";
 import { isTeam } from "../shared/teams.js";
+import { salesReportInputSchema, guessProduct, mergeTeam, productLabel, deskDayNumbers } from "../shared/sales.js";
+import { phoneKey, deskActivityInputSchema, deskLeadInputSchema, followUpProblem, stageProblem, isDemoHost, isClosed, type ParsedLead } from "../shared/leadDesk.js";
 import { isWorkPattern } from "../shared/schedule.js";
+import { attendanceStatus, type AttRow, type AttMark, type AttStatus } from "../shared/attendance.js";
 import { recurringTaskInputSchema, employeeRequestInputSchema } from "../shared/schema.js";
 import { generateRecurringStories, generateNextOccurrences } from "./lib/recurring.js";
 import { eventsHandler, broadcastOnWrite } from "./lib/live.js";
+import { calendarConfigured, upsertDemoEvent, deleteDemoEvent } from "./lib/googleCalendar.js";
 import { notifyRequestRaised, notifyRequestDecided, clearWithdrawn, personName as fullNameOf } from "./lib/notify.js";
 import { analyzeProposal, generateStatusEmail } from "./ai.js";
 
@@ -65,12 +69,13 @@ export async function registerRoutes(
 
   // Malformed ids in the URL are "not found", not a database error
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  app.param(['storyId', 'clientId', 'leadId'], (_req, res, next, value) => {
+  app.param(['storyId', 'clientId', 'leadId', 'deskId'], (_req, res, next, value) => {
     if (!UUID_RE.test(String(value))) return res.status(404).json({ error: "Not found" });
     next();
   });
 
   const isFounder = perms.isFounder;
+  const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
   const legacyRoleColumn = (userType: string) => (userType === 'founder' ? 'admin' : 'editor');
   // A team lead also sees the stories of everyone in their team; for every other role this is empty.
   const teamMatesFor = async (user: any) => (perms.isTeamLead(user) ? teamMatesOf(user, await storage.getAllUsers()) : []);
@@ -89,6 +94,10 @@ export async function registerRoutes(
     const attachments = (await Promise.all(clientStories.map((st) => storage.getCommentsByStory(st.id)))).flat().map((c) => c.attachmentData);
     return [client?.proposalFileData, ...invoices.map((i) => i.fileData), ...attachments];
   };
+
+  // Comment attachments of a lead's stories (their rows disappear from the database with the lead)
+  const collectLeadFileUrls = async (leadStories: { id: string }[]) =>
+    (await Promise.all(leadStories.map((st) => storage.getCommentsByStory(st.id)))).flat().map((c) => c.attachmentData);
 
   // Revenue fields are finance-only (founder, accountant); everyone else's writes to them are dropped
   const stripRevenueFields = (body: any, user: any) => {
@@ -284,8 +293,10 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Client not found" });
       }
 
-      // Lead creation and client removal happen in one transaction so a failure can't leave duplicates
-      const fileUrls = await collectClientFileUrls(req.params.id);
+      // Lead creation and client removal happen in one transaction so a failure can't leave duplicates.
+      // Stories move to the lead (with their attachments), so only the proposal and invoice files go.
+      const invoices = await storage.getInvoicesByClient(req.params.id);
+      const fileUrls = [client.proposalFileData, ...invoices.map((i) => i.fileData)];
       const lead = await storage.convertClientToLead(req.params.id, req.user.id);
       if (!lead) {
         return res.status(404).json({ error: "Client not found" });
@@ -304,6 +315,23 @@ export async function registerRoutes(
     } catch (error) {
       console.error('Convert client to lead error:', error);
       res.status(500).json({ error: "Failed to convert client to lead. Please try again." });
+    }
+  });
+
+  // A lead became a client: its tasks, repeating tasks, comments and history move across
+  app.post("/api/leads/:leadId/convert-to-client", isAuthenticated, async (req: any, res) => {
+    try {
+      const lead = await storage.getLead(req.params.leadId);
+      if (!lead) return res.status(404).json({ error: "Lead not found" });
+      const data = insertClientSchema.parse({ ...stripRevenueFields(req.body, req.user), ownerId: req.user.id });
+      const client = await storage.convertLeadToClient(lead.id, data);
+      if (!client) return res.status(404).json({ error: "Lead not found" });
+      await storage.createActivityLog({ entityType: 'client', entityId: client.id, action: 'created', userId: req.user.id, details: `Converted lead "${lead.name}" into a client.` });
+      res.status(201).json(client);
+    } catch (error) {
+      if (error instanceof ZodError) return res.status(400).json({ error: error.errors });
+      console.error('Convert lead to client error:', error);
+      res.status(500).json({ error: "Failed to convert the lead. Please try again." });
     }
   });
 
@@ -502,6 +530,10 @@ export async function registerRoutes(
         dueDate: req.body.dueDate ? endOfDayIfDateOnly(asIndiaDate(req.body.dueDate)) : new Date(),
       };
       const data = insertStorySchema.parse(body);
+      if (!data.clientId === !data.leadId) return res.status(400).json({ error: "Choose a client or a lead." });
+      if (data.leadId ? !(await storage.getLead(data.leadId)) : !(await storage.getClient(data.clientId!))) {
+        return res.status(404).json({ error: data.leadId ? "Lead not found" : "Client not found" });
+      }
       const story = await storage.createStory(data);
       await notifyAssigned(story, req.user);
 
@@ -532,6 +564,8 @@ export async function registerRoutes(
       delete body.occurrenceDate;
       delete body.assignedBy;
       delete body.acceptedAt;
+      delete body.clientId; // a story stays with its client or lead; only converting moves it
+      delete body.leadId;
       const before = await storage.getStory(req.params.id);
       // Giving the story to someone else records who did it; the new person has to accept it
       let reassigned = false;
@@ -584,6 +618,389 @@ export async function registerRoutes(
       }
       console.error('Update story error:', error);
       res.status(500).json({ error: "Failed to update story" });
+    }
+  });
+
+  // ---- Lead Desk: the Sales team's calling workspace ----
+  const requireDesk = (req: any, res: any, next: any) =>
+    perms.leadDeskAccess(req.user) ? next() : res.status(403).json({ error: "The Lead Desk is for the Sales team, the Chief of Staff and founders." });
+  const istStart = (ymd: string) => new Date(`${ymd}T00:00:00+05:30`);
+  const ymdOk = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const nameKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  const deskOwnerName = async (id: string | null) => (id ? (() => { const u = (allUsersCache ?? []).find((x) => x.id === id); return u ? fullNameOf(u) : null; })() : null);
+  let allUsersCache: Awaited<ReturnType<typeof storage.getAllUsers>> | null = null;
+  const withUsers = async () => { allUsersCache = await storage.getAllUsers(); return allUsersCache; };
+
+  app.get("/api/desk/leads", isAuthenticated, requireDesk, async (_req: any, res) => {
+    try { res.json(await storage.getDeskLeads()); } catch (e) { console.error('Desk leads error:', e); res.status(500).json({ error: "Failed to fetch leads" }); }
+  });
+
+  app.get("/api/desk/leads/:deskId", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      const lead = await storage.getDeskLead(req.params.deskId);
+      if (!lead) return res.status(404).json({ error: "Lead not found" });
+      res.json({ lead, activities: await storage.getDeskActivities(lead.id) });
+    } catch (e) { console.error('Desk lead error:', e); res.status(500).json({ error: "Failed to fetch the lead" }); }
+  });
+
+  app.post("/api/desk/leads", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      const data = deskLeadInputSchema.parse(req.body);
+      const key = phoneKey(data.phone);
+      if (!key) return res.status(400).json({ error: "That phone number does not look right." });
+      const dup = await storage.findDeskLeadByKey(key);
+      if (dup) return res.status(409).json({ error: `This number is already in the Lead Desk as "${dup.name}".`, existingId: dup.id });
+      await withUsers();
+      const ownerId = data.ownerId && (allUsersCache ?? []).some((u) => u.id === data.ownerId) ? data.ownerId : req.user.id;
+      const lead = await storage.createDeskLead({
+        name: data.name, phone: data.phone, phoneKey: key, altPhone: data.altPhone, email: data.email, company: data.company, source: data.source || 'Other',
+        campaign: data.campaign, formAnswers: data.formAnswers, temperature: data.temperature, receivedOn: istDate(), ownerId, ownerName: await deskOwnerName(ownerId), createdBy: req.user.id,
+      });
+      res.status(201).json(lead);
+    } catch (e) {
+      if (e instanceof ZodError) return res.status(400).json({ error: e.errors.map((x) => x.message).join('. ') });
+      if (((e as any)?.code ?? (e as any)?.cause?.code) === '23505') return res.status(409).json({ error: "This number is already in the Lead Desk." });
+      console.error('Create desk lead error:', e); res.status(500).json({ error: "Failed to add the lead" });
+    }
+  });
+
+  app.patch("/api/desk/leads/:deskId", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      const data = deskLeadInputSchema.partial().parse(req.body);
+      const patch: any = {};
+      for (const k of ['name', 'altPhone', 'email', 'company', 'source', 'campaign', 'formAnswers', 'temperature'] as const) if ((data as any)[k] !== undefined) patch[k] = (data as any)[k];
+      if (data.phone !== undefined) {
+        const key = phoneKey(data.phone);
+        if (!key) return res.status(400).json({ error: "That phone number does not look right." });
+        const dup = await storage.findDeskLeadByKey(key);
+        if (dup && dup.id !== req.params.deskId) return res.status(409).json({ error: `This number already belongs to "${dup.name}".`, existingId: dup.id });
+        patch.phone = data.phone; patch.phoneKey = key;
+      }
+      if (data.ownerId !== undefined) {
+        await withUsers();
+        if (data.ownerId && !(allUsersCache ?? []).some((u) => u.id === data.ownerId)) return res.status(400).json({ error: "Choose someone from the team." });
+        patch.ownerId = data.ownerId; patch.ownerName = await deskOwnerName(data.ownerId);
+      }
+      if (data.ownerId !== undefined) {
+        // an owner change goes through the same path as assigning, so it shows in the history
+        await storage.assignDeskLeads([req.params.deskId], { id: patch.ownerId ?? null, name: patch.ownerName ?? null }, { id: req.user.id, name: fullNameOf(req.user) });
+        delete patch.ownerId; delete patch.ownerName;
+      }
+      const lead = Object.keys(patch).length ? await storage.updateDeskLead(req.params.deskId, patch) : await storage.getDeskLead(req.params.deskId);
+      if (!lead) return res.status(404).json({ error: "Lead not found" });
+      res.json(lead);
+    } catch (e) {
+      if (e instanceof ZodError) return res.status(400).json({ error: e.errors.map((x) => x.message).join('. ') });
+      console.error('Update desk lead error:', e); res.status(500).json({ error: "Failed to update the lead" });
+    }
+  });
+
+  app.get("/api/desk/calendar", isAuthenticated, requireDesk, (_req, res) => res.json({ connected: calendarConfigured() }));
+
+  // Hand one or many leads to a person on the team. Each lead gets an "Assigned to" line in its history (not counted as a touch).
+  app.post("/api/desk/assign", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      if (!perms.assignDeskLeads(req.user)) return res.status(403).json({ error: "Only founders, the Chief of Staff and team leads can assign leads." });
+      const ids = Array.isArray(req.body?.ids) ? Array.from(new Set(req.body.ids.filter((x: unknown) => typeof x === 'string'))).slice(0, 500) as string[] : [];
+      if (!ids.length) return res.status(400).json({ error: "Choose at least one lead." });
+      const ownerId = typeof req.body?.ownerId === 'string' && req.body.ownerId ? req.body.ownerId : null;
+      await withUsers();
+      if (ownerId && !(allUsersCache ?? []).some((u) => u.id === ownerId)) return res.status(400).json({ error: "Choose someone from the team." });
+      const changed = await storage.assignDeskLeads(ids, { id: ownerId, name: await deskOwnerName(ownerId) }, { id: req.user.id, name: fullNameOf(req.user) });
+      res.json({ changed });
+    } catch (e) { console.error('Assign desk leads error:', e); res.status(500).json({ error: "Failed to assign the leads" }); }
+  });
+
+  app.delete("/api/desk/leads/:deskId", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      if (!perms.manageTeam(req.user)) return res.status(403).json({ error: "Only founders and the Chief of Staff can delete a lead." });
+      if (!(await storage.deleteDeskLead(req.params.deskId))) return res.status(404).json({ error: "Lead not found" });
+      res.status(204).send();
+    } catch (e) { console.error('Delete desk lead error:', e); res.status(500).json({ error: "Failed to delete the lead" }); }
+  });
+
+  // Log one touch. The date and time are stamped here (never taken from the browser); the lead's frequency goes up by one.
+  app.post("/api/desk/leads/:deskId/activity", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      const input = deskActivityInputSchema.parse(req.body);
+      const lead = await storage.getDeskLead(req.params.deskId);
+      if (!lead) return res.status(404).json({ error: "Lead not found" });
+      const status = input.status ?? (lead.status === 'New' ? 'Trying to Connect' : lead.status);
+      const problem = stageProblem(status, { demoAt: input.demoAt, demoById: input.demoById, nextStep: input.nextStep }) || followUpProblem(status, input.nextFollowUpAt);
+      if (problem) return res.status(400).json({ error: problem });
+      const closed = isClosed(status);
+      // A booked demo: its exact time, and who gives it (only Vital, Kunal Mishra or Sonia)
+      let demo: { at: Date | null; byId: string | null; byName: string | null } | undefined;
+      if (status === 'Demo Booked') {
+        const host = (await withUsers()).find((u) => u.id === input.demoById);
+        if (!host || !isDemoHost(host)) return res.status(400).json({ error: "A demo is given by Vital, Kunal Mishra or Sonia. Choose one of them." });
+        const at = new Date(input.demoAt!);
+        const same = lead.demoAt && lead.demoAt.getTime() === at.getTime() && lead.demoById === host.id;
+        if (!same) demo = { at, byId: host.id, byName: fullNameOf(host) };
+      }
+      const follow = closed ? null : new Date(input.nextFollowUpAt!);
+      const out = await storage.logDeskActivity(lead.id, {
+        userId: req.user.id, userName: fullNameOf(req.user), kind: input.kind, outcome: input.outcome, note: input.note,
+        statusAfter: status, temperatureAfter: input.temperature ?? lead.temperature, nextFollowUpAt: follow,
+        demoAt: status === 'Demo Booked' ? new Date(input.demoAt!) : null, nextStep: closed ? null : input.nextStep,
+      }, { status, temperature: input.temperature ?? lead.temperature, nextFollowUpAt: follow, wonAt: status === 'Won' ? (lead.wonAt ?? new Date()) : null, nextStep: closed ? null : input.nextStep, demo });
+      if (!out) return res.status(404).json({ error: "Lead not found" });
+      // The calendar: a booked demo is put on the Agentix Google Calendar; a cancelled one is taken off. Never blocks saving.
+      let calendar: { status: string; message?: string } = { status: "off" };
+      if (calendarConfigured()) {
+        const needsEvent = status === 'Demo Booked' && (!!demo || !lead.demoEventId);
+        const cancelled = lead.status === 'Demo Booked' && !!lead.demoEventId && ['New', 'Trying to Connect', 'Interested', 'Not Interested'].includes(status);
+        try {
+          if (needsEvent && out.lead.demoAt) {
+            const users = await withUsers();
+            const host = users.find((u) => u.id === out.lead.demoById), owner = users.find((u) => u.id === out.lead.ownerId);
+            const ev = await upsertDemoEvent(lead.demoEventId ?? null, {
+              leadId: lead.id, name: out.lead.name, company: out.lead.company, phone: out.lead.phone, email: out.lead.email, source: out.lead.source, formAnswers: out.lead.formAnswers,
+              lastNote: input.note || null, ownerName: out.lead.ownerName, ownerEmail: owner?.email, hostName: out.lead.demoByName || (host ? fullNameOf(host) : 'the demo team'), hostEmail: host?.email,
+              startsAt: new Date(out.lead.demoAt), crmUrl: `${process.env.PUBLIC_URL || 'https://crm.aiagentixdev.com'}/desk?lead=${lead.id}`,
+            });
+            await storage.setDeskDemoEvent(lead.id, ev.id, ev.link);
+            out.lead.demoEventLink = ev.link;
+            calendar = { status: ev.created ? "added" : "updated" };
+          } else if (cancelled) {
+            await deleteDemoEvent(lead.demoEventId!);
+            await storage.setDeskDemoEvent(lead.id, null, null);
+            out.lead.demoEventLink = null;
+            calendar = { status: "removed" };
+          }
+        } catch (e: any) { console.error('Demo calendar error:', e?.message || e); calendar = { status: "failed", message: e?.message || "Could not reach Google Calendar" }; }
+      }
+      await syncDeskReport(req.user.id, istDate(new Date(out.activity.at)));
+      res.status(201).json({ ...out, calendar });
+    } catch (e) {
+      if (e instanceof ZodError) return res.status(400).json({ error: e.errors.map((x) => x.message).join('. ') });
+      console.error('Log desk activity error:', e); res.status(500).json({ error: "Failed to save the update" });
+    }
+  });
+
+  // Every touch in a range (India dates, both days included): for the bird's-eye view and "today's work"
+  app.get("/api/desk/activity", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      if (!ymdOk(req.query.from) || !ymdOk(req.query.to) || req.query.from > req.query.to || Date.parse(req.query.to) - Date.parse(req.query.from) > 366 * 86400000) return res.status(400).json({ error: "Pick a valid date range." });
+      res.json(await storage.getDeskActivitiesBetween(istStart(req.query.from), istStart(addDays(req.query.to, 1))));
+    } catch (e) { console.error('Desk activity error:', e); res.status(500).json({ error: "Failed to fetch the activity" }); }
+  });
+
+  // Import from Excel / CSV / paste. The browser reads the sheet; the server checks every row again and decides what is new.
+  app.post("/api/desk/import", isAuthenticated, requireDesk, async (req: any, res) => {
+    try {
+      const rows: ParsedLead[] = Array.isArray(req.body?.leads) ? req.body.leads : [];
+      if (!rows.length) return res.status(400).json({ error: "There is nothing to import." });
+      if (rows.length > 5000) return res.status(400).json({ error: "Import up to 5000 leads at a time." });
+      const dryRun = req.body?.dryRun === true;
+      const users = await withUsers();
+      const byName = new Map<string, string>();
+      for (const u of users) { const f = nameKey(u.firstName || ''); if (f && !byName.has(f)) byName.set(f, u.id); byName.set(nameKey(fullNameOf(u)), u.id); }
+      const existing = new Map((await storage.getDeskLeads()).map((l) => [l.phoneKey, l]));
+      const seen = new Map<string, number>();
+      const items: Parameters<typeof storage.importDeskLeads>[0] = [];
+      const extra: Parameters<typeof storage.importDeskLeads>[1] = [];
+      const report: { row: number; result: string; name: string }[] = [];
+      let skipped = 0, duplicates = 0;
+      const when = (d: string | null, i: number) => new Date(new Date(`${d || istDate()}T12:00:00+05:30`).getTime() + i * 1000);
+      rows.forEach((r, idx) => {
+        const key = phoneKey(r.phone);
+        const name = String(r.name || '(No name)').slice(0, 200);
+        if (!key) { skipped++; report.push({ row: r.rowNo ?? idx + 2, result: 'Skipped: no usable phone number', name }); return; }
+        const note = `Listed again in an import${req.body?.fileName ? ` (${String(req.body.fileName).slice(0, 80)})` : ''}${r.history?.length ? `: ${r.history.map((h) => h.note).join(' / ').slice(0, 600)}` : ''}`;
+        const prior = existing.get(key);
+        if (prior) { duplicates++; report.push({ row: r.rowNo ?? idx + 2, result: `Already in the desk (${prior.name})`, name }); extra.push({ leadId: prior.id, at: new Date(), note, userName: fullNameOf(req.user) }); return; }
+        if (seen.has(key)) { duplicates++; report.push({ row: r.rowNo ?? idx + 2, result: 'Repeated in this file', name }); const first = items[seen.get(key)!]; first.history.push({ at: when(r.receivedOn, first.history.length), note }); return; }
+        const ownerId = r.ownerName ? byName.get(nameKey(r.ownerName)) ?? null : null;
+        const closed = isClosed(r.status);
+        const lastDay = r.lastCallOn || r.history?.[r.history.length - 1]?.date || null;
+        seen.set(key, items.length);
+        items.push({
+          lead: {
+            name, phone: String(r.phone).slice(0, 40), phoneKey: key, altPhone: r.altPhone || null, email: r.email || null, company: r.company || null, source: r.source || 'Other',
+            campaign: r.campaign || null, formAnswers: r.formAnswers || null, receivedOn: r.receivedOn || null, ownerId, ownerName: r.ownerName || null,
+            status: r.status || 'New', temperature: r.temperature || null, nextFollowUpAt: !closed && r.nextFollowUpOn ? new Date(`${r.nextFollowUpOn}T10:00:00+05:30`) : null,
+            nextAction: r.nextAction || null, frequency: Math.max(0, Math.min(1000, Number(r.frequency) || 0)), lastTouchAt: lastDay ? when(lastDay, 0) : null, lastOutcome: r.lastOutcome || null, createdBy: req.user.id,
+          },
+          history: (r.history || []).slice(0, 60).map((h, i) => ({ at: when(h.date, i), note: String(h.note).slice(0, 2000) })),
+        });
+        report.push({ row: r.rowNo ?? idx + 2, result: 'New', name });
+      });
+      const summary = { rows: rows.length, added: items.length, duplicates, skipped };
+      if (dryRun) return res.json({ ...summary, dryRun: true, report: report.slice(0, 500) });
+      const out = await storage.importDeskLeads(items, extra, {
+        userId: req.user.id, userName: fullNameOf(req.user), fileName: req.body?.fileName ? String(req.body.fileName).slice(0, 200) : null, mode: req.body?.mode === 'paste' ? 'paste' : 'file',
+        rowsRead: rows.length, added: items.length, duplicates, skipped, report: report.filter((x) => x.result !== 'New').slice(0, 500),
+      });
+      res.status(201).json({ ...summary, added: out.added });
+    } catch (e) { console.error('Desk import error:', e); res.status(500).json({ error: "The import failed. Nothing was added." }); }
+  });
+
+  app.get("/api/desk/imports", isAuthenticated, requireDesk, async (_req: any, res) => {
+    try { res.json(await storage.getDeskImports()); } catch (e) { console.error('Desk imports error:', e); res.status(500).json({ error: "Failed to fetch imports" }); }
+  });
+
+  // ---- Daily sales numbers ----
+  // Filed on a story of a Sales person (their daily report); it counts for the story's assignee.
+  const salesStoryOf = async (storyId: string) => {
+    const story = await storage.getStory(storyId);
+    if (!story?.assignedTo) return { story, owner: undefined };
+    return { story, owner: (await storage.getAllUsers()).find((u) => u.id === story.assignedTo) };
+  };
+
+  // The Sales team lead's report for a day is the team's score; the members' reports have to add up to it.
+  // After every change, the lead is told when they do not (and the notice goes away when they do).
+  const salesLeadIds = async () => (await storage.getAllUsers()).filter((u) => u.team === 'Sales' && u.userType === 'team_lead').map((u) => u.id);
+  const checkSalesMatch = async (reportDate: string, product: string) => {
+    try {
+      const leadIds = await salesLeadIds();
+      if (!leadIds.length) return;
+      const rows = (await storage.getSalesReports(reportDate, reportDate)).filter((r) => r.product === product);
+      const bad = mergeTeam(rows as any, leadIds).mismatches[0];
+      const entityId = `sales-check:${reportDate}:${product}`;
+      await storage.deleteEntityNotifications(entityId, ['sales_mismatch']);
+      if (!bad) return;
+      const money = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+      await storage.createNotifications(leadIds.map((id) => ({
+        userId: id, type: 'sales_mismatch', entityType: 'sales_check', entityId, link: '/sales',
+        title: `${productLabel(product)} ${reportDate}: team numbers do not match`,
+        message: `Your team report says ${money(bad.leadValue)}, but your team members' reports add up to ${money(bad.memberValue)} (${bad.diff > 0 ? 'members are ' : 'your report is '}${money(Math.abs(bad.diff))} ${bad.diff > 0 ? 'short' : 'short'}). Please check and correct.`,
+      })));
+    } catch (e: any) { console.warn('checkSalesMatch failed:', e?.message || e); }
+  };
+
+  // Lead Desk -> the daily Agentix report. Whatever a salesperson does in the Desk fills the numbers of their report for the day
+  // (calls, CD, follow-ups, demos, deals). Typed values (deal value, target, reason) are kept. A report the person has edited by hand
+  // is never overwritten (they can pull the Desk numbers in with a button). Monika (team lead) is filled from her own Desk work like everyone else.
+  const syncDeskReport = async (userId: string | null | undefined, date: string) => {
+    try {
+      if (!userId) return;
+      const owner = (await storage.getAllUsers()).find((u) => u.id === userId);
+      if (!owner || owner.team !== 'Sales') return;
+      const story = await storage.getAgentixReportStory(userId, date);
+      if (!story) return;
+      const existing = await storage.getSalesReportByStory(story.id);
+      if (existing && existing.source !== 'desk') return;
+      const clash = await storage.findSalesReport(userId, 'agentix', date);
+      if (clash && clash.storyId !== story.id) return;
+      const n = deskDayNumbers(await storage.getDeskDayActs(userId, istStart(date), istStart(addDays(date, 1))));
+      const row = await storage.saveSalesReport({
+        storyId: story.id, userId, userName: fullNameOf(owner), reportDate: date, product: 'agentix',
+        calls: n.calls, connected: n.connected, followUps: n.followUps, demosBooked: n.demosBooked, demosDone: n.demosDone, orders: n.orders,
+        converted: existing?.converted ?? null, orderValue: existing?.orderValue ?? null, targetValue: existing?.targetValue ?? null,
+        reason: existing?.reason ?? null, notes: existing?.notes ?? null, source: 'desk',
+      });
+      await checkSalesMatch(row.reportDate, row.product);
+    } catch (e: any) { console.warn('syncDeskReport failed:', e?.message || e); }
+  };
+
+  // What the owner of this story did in the Lead Desk on its day (for the "Use Lead Desk numbers" button)
+  app.get("/api/stories/:storyId/desk-numbers", isAuthenticated, storyReadAccess, async (req: any, res) => {
+    try {
+      const { story, owner } = await salesStoryOf(req.params.storyId);
+      if (!story || !owner || owner.team !== 'Sales') return res.json(null);
+      const date = story.occurrenceDate || istDate();
+      const acts = await storage.getDeskDayActs(owner.id, istStart(date), istStart(addDays(date, 1)));
+      res.json({ date, any: acts.length > 0, ...deskDayNumbers(acts) });
+    } catch (error) {
+      console.error('Desk numbers error:', error);
+      res.status(500).json({ error: "Failed to read the Lead Desk numbers" });
+    }
+  });
+
+  app.get("/api/stories/:storyId/sales-report", isAuthenticated, storyReadAccess, async (req: any, res) => {
+    try {
+      res.json((await storage.getSalesReportByStory(req.params.storyId)) ?? null);
+    } catch (error) {
+      console.error('Get sales report error:', error);
+      res.status(500).json({ error: "Failed to fetch the numbers" });
+    }
+  });
+
+  app.put("/api/stories/:storyId/sales-report", isAuthenticated, storyAccess, async (req: any, res) => {
+    try {
+      const { story, owner } = await salesStoryOf(req.params.storyId);
+      if (!story || !owner) return res.status(400).json({ error: "Assign the story to someone in the Sales team first." });
+      if (owner.team !== 'Sales') return res.status(400).json({ error: "Daily numbers are for stories of the Sales team." });
+      const data = salesReportInputSchema.parse({ product: guessProduct(story.title), reportDate: story.occurrenceDate || istDate(), ...req.body });
+      if (data.reportDate > istDate()) return res.status(400).json({ error: "The date cannot be in the future." });
+      const clash = await storage.findSalesReport(owner.id, data.product, data.reportDate);
+      if (clash && clash.storyId !== story.id) {
+        return res.status(409).json({ error: "Numbers for this person, product and day are already filed on another story. Edit those instead, or change the date." });
+      }
+      // A Desk-filled report stays Desk-filled while the Desk numbers are left as they are (only deal value, target, reason typed)
+      const prev = await storage.getSalesReportByStory(story.id);
+      const keepsDesk = !!prev && prev.source === 'desk' && prev.reportDate === data.reportDate && prev.product === data.product
+        && (['calls', 'connected', 'followUps', 'demosBooked', 'demosDone', 'orders'] as const).every((k) => (data[k] ?? null) === (prev[k] ?? null))
+        && (data.converted ?? null) === (prev.converted ?? null);
+      const row = await storage.saveSalesReport({
+        storyId: story.id, userId: owner.id, userName: fullNameOf(owner), reportDate: data.reportDate, product: data.product,
+        calls: data.calls ?? null, connected: data.connected ?? null, followUps: data.followUps ?? null, converted: data.converted ?? null, orders: data.orders ?? null,
+        orderValue: data.orderValue == null ? null : String(data.orderValue), demosBooked: data.demosBooked ?? null, demosDone: data.demosDone ?? null,
+        targetValue: data.targetValue == null ? null : String(data.targetValue), reason: data.reason || null, notes: data.notes || null, source: keepsDesk ? 'desk' : 'form',
+      });
+      await storage.createActivityLog({ entityType: 'story', entityId: story.id, action: 'updated', userId: req.user.id,
+        details: `Filed sales numbers for ${data.reportDate}: ${data.orders ?? 0} order(s), order value ${data.orderValue ?? 0}` });
+      await checkSalesMatch(row.reportDate, row.product);
+      res.json(row);
+    } catch (error) {
+      if (error instanceof ZodError) return res.status(400).json({ error: error.errors.map((e) => e.message).join('. ') });
+      if (((error as any)?.code ?? (error as any)?.cause?.code) === '23505') return res.status(409).json({ error: "These numbers are already filed for that person, product and day." });
+      console.error('Save sales report error:', error);
+      res.status(500).json({ error: "Failed to save the numbers" });
+    }
+  });
+
+  app.delete("/api/stories/:storyId/sales-report", isAuthenticated, storyAccess, async (req: any, res) => {
+    try {
+      const before = await storage.getSalesReportByStory(req.params.storyId);
+      await storage.deleteSalesReportByStory(req.params.storyId);
+      if (before) await checkSalesMatch(before.reportDate, before.product);
+      res.status(204).send();
+    } catch (error) {
+      console.error('Delete sales report error:', error);
+      res.status(500).json({ error: "Failed to remove the numbers" });
+    }
+  });
+
+  // My own numbers and my daily reports still without numbers (for the "My sales" card; anyone sees only their own)
+  app.get("/api/sales/mine", isAuthenticated, async (req: any, res) => {
+    try {
+      const ok = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      if (!ok(req.query.from) || !ok(req.query.to) || req.query.from > req.query.to || Date.parse(req.query.to) - Date.parse(req.query.from) > 366 * 86400000) {
+        return res.status(400).json({ error: "Pick a valid date range." });
+      }
+      const [reports, pending] = await Promise.all([storage.getSalesReports(req.query.from, req.query.to), storage.getSalesPending(req.query.from, req.query.to)]);
+      res.json({
+        reports: reports.filter((r) => r.userId === req.user.id),
+        pending: pending.filter((p) => p.userId === req.user.id),
+      });
+    } catch (error) {
+      console.error('My sales error:', error);
+      res.status(500).json({ error: "Failed to fetch your numbers" });
+    }
+  });
+
+  // The Sales dashboard: every report in a date range (India dates, both days included, at most a year)
+  app.get("/api/sales/summary", isAuthenticated, async (req: any, res) => {
+    try {
+      if (!perms.viewSales(req.user)) return res.status(403).json({ error: "Founders, the Chief of Staff, accountants and the Sales team lead only." });
+      const ok = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      if (!ok(req.query.from) || !ok(req.query.to) || req.query.from > req.query.to) return res.status(400).json({ error: "Pick a valid date range." });
+      const from = req.query.from, to = req.query.to;
+      if (Date.parse(to) - Date.parse(from) > 366 * 86400000) return res.status(400).json({ error: "Pick a range of up to a year." });
+      const [reports, pending, users] = await Promise.all([storage.getSalesReports(from, to), storage.getSalesPending(from, to), storage.getAllUsers()]);
+      const name = new Map(users.map((u) => [u.id, fullNameOf(u)]));
+      res.json({
+        from, to,
+        leadIds: users.filter((u) => u.team === 'Sales' && u.userType === 'team_lead').map((u) => u.id),
+        people: users.filter((u) => u.team === 'Sales' && !isFounder(u)).map((u) => ({ id: u.id, name: fullNameOf(u) })),
+        reports: reports.map((r) => ({ ...r, userName: (r.userId && name.get(r.userId)) || r.userName })),
+        pending: pending.map((p) => ({ ...p, userName: (p.userId && name.get(p.userId)) || '' })),
+      });
+    } catch (error) {
+      console.error('Sales summary error:', error);
+      res.status(500).json({ error: "Failed to build the sales summary" });
     }
   });
 
@@ -733,7 +1150,7 @@ export async function registerRoutes(
           entityId: req.params.id,
           action: 'deleted',
           userId: req.user.id,
-          details: `Deleted user ${req.params.id}`,
+          details: `Removed team member: ${target ? fullNameOf(target) : req.params.id}`,
         });
       }
 
@@ -753,6 +1170,31 @@ export async function registerRoutes(
       console.error('Get comments error:', error);
       res.status(500).json({ error: "Failed to fetch comments" });
     }
+  });
+
+  // Fix a mistake in a comment: only its writer may edit; the writer or a founder/chief of staff may delete.
+  app.patch("/api/comments/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const c = await storage.getComment(req.params.id);
+      if (!c) return res.status(404).json({ error: "Comment not found" });
+      if (c.isSystem || c.authorId !== req.user.id) return res.status(403).json({ error: "You can only edit your own comments." });
+      const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+      if (!body || body.length > 5000) return res.status(400).json({ error: "Write something (up to 5000 characters)." });
+      if (body === c.body) return res.json(c);
+      const updated = await storage.updateCommentBody(c.id, body);
+      await storage.createActivityLog({ entityType: 'comment', entityId: c.id, action: 'updated', userId: req.user.id, details: 'Edited a comment' }).catch(() => {});
+      res.json(updated);
+    } catch (e) { console.error('Edit comment error:', e); res.status(500).json({ error: "Failed to edit the comment" }); }
+  });
+  app.delete("/api/comments/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const c = await storage.getComment(req.params.id);
+      if (!c) return res.status(404).json({ error: "Comment not found" });
+      if (c.isSystem || (c.authorId !== req.user.id && !perms.manageAllRepeating(req.user))) return res.status(403).json({ error: "You can only delete your own comments." });
+      await storage.deleteComment(c.id);
+      await storage.createActivityLog({ entityType: 'comment', entityId: c.id, action: 'deleted', userId: req.user.id, details: 'Deleted a comment' }).catch(() => {});
+      res.status(204).send();
+    } catch (e) { console.error('Delete comment error:', e); res.status(500).json({ error: "Failed to delete the comment" }); }
   });
 
   app.post("/api/stories/:storyId/comments", isAuthenticated, storyReadAccess, async (req: any, res) => {
@@ -801,8 +1243,8 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Story not found" });
       }
 
-      // Get client details
-      const client = await storage.getClient(story.clientId);
+      // Get client (or lead) details
+      const client = story.leadId ? await storage.getLead(story.leadId) : await storage.getClient(story.clientId!);
       if (!client) {
         return res.status(404).json({ error: "Client not found" });
       }
@@ -856,7 +1298,7 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Story not found" });
       }
 
-      const client = await storage.getClient(story.clientId);
+      const client = story.leadId ? await storage.getLead(story.leadId) : await storage.getClient(story.clientId!);
 
       const data = insertSentEmailSchema.parse({
         ...req.body,
@@ -1217,7 +1659,9 @@ export async function registerRoutes(
       const data = forSelf(recurringTaskInputSchema.parse(req.body), req.user);
       const bad = (await validTargets(data)) || (await leadTargetsOk(data, req.user));
       if (bad) return res.status(400).json({ error: bad });
-      if (!(await storage.getClient(data.clientId))) return res.status(404).json({ error: "Client not found" });
+      if (data.leadId ? !(await storage.getLead(data.leadId)) : !(await storage.getClient(data.clientId!))) {
+        return res.status(404).json({ error: data.leadId ? "Lead not found" : "Client not found" });
+      }
       const task = await storage.createRecurringTask({ ...data, startDate: data.startDate || istDate() }, req.user.id);
       await logRule(req, task, 'created', `Set up repeating task: ${task.title}`);
       const created = await generateNextOccurrences(task.id); // its next story appears on the board straight away
@@ -1240,7 +1684,7 @@ export async function registerRoutes(
         const data = forSelf(recurringTaskInputSchema.parse(body), req.user);
         const bad = (await validTargets(data)) || (await leadTargetsOk(data, req.user));
         if (bad) return res.status(400).json({ error: bad });
-        patch = { ...data, assigneeIds: data.team ? [] : data.assigneeIds, excludeIds: data.team ? data.excludeIds : [], team: data.team || null, dueTime: data.dueTime || null, endDate: data.endDate || null };
+        patch = { ...data, clientId: data.clientId || null, leadId: data.leadId || null, assigneeIds: data.team ? [] : data.assigneeIds, excludeIds: data.team ? data.excludeIds : [], team: data.team || null, dueTime: data.dueTime || null, endDate: data.endDate || null };
         if (!data.startDate) delete patch.startDate;
       }
       const task = await storage.updateRecurringTask(req.params.id, patch);
@@ -1253,6 +1697,22 @@ export async function registerRoutes(
       if (error instanceof ZodError) return res.status(400).json({ error: error.errors.map((e) => e.message).join('. ') });
       console.error('Update recurring task error:', error);
       res.status(500).json({ error: "Failed to update the repeating task" });
+    }
+  });
+
+  // Stop repeating but keep this one task: the chosen copy becomes an ordinary one-time story; the rule and its other unfinished copies go.
+  app.post("/api/recurring-tasks/:id/make-one-time", isAuthenticated, ownRule, async (req: any, res) => {
+    try {
+      const rule = (await storage.listRecurringTasks()).find((t) => t.id === req.params.id);
+      if (!rule) return res.status(404).json({ error: "Repeating task not found" });
+      const storyId = String(req.body?.storyId || '');
+      if (!storyId) return res.status(400).json({ error: "Which task should stay?" });
+      const { removed } = await storage.makeRuleOneTime(rule.id, storyId).catch((e) => { throw Object.assign(new Error(e.message), { status: 400 }); });
+      await logRule(req, rule, 'deleted', `Made repeating task one-time: ${rule.title} (${removed} other unfinished cop${removed === 1 ? 'y' : 'ies'} removed)`);
+      res.json({ removed });
+    } catch (e: any) {
+      if (e?.status === 400) return res.status(400).json({ error: e.message });
+      console.error('Make one-time error:', e); res.status(500).json({ error: "Failed to make it one-time" });
     }
   });
 
@@ -1379,17 +1839,17 @@ export async function registerRoutes(
       // Fetch a bit more than the period so "last active" has something to show
       const startMs = (range ? range.start : periodRange(period as Period).start).getTime();
       const since = new Date(Math.min(startMs, Date.now() - 35 * 86400000));
-      const [users, stories, clients, comments, activity, requests] = await Promise.all([
-        storage.getAllUsers(), storage.getStories(), storage.getClients(), storage.getCommentsSince(since), storage.getActivitySince(since), storage.listEmployeeRequests(),
+      const [users, stories, clients, comments, activity, requests, leads] = await Promise.all([
+        storage.getAllUsers(), storage.getStories(), storage.getClients(), storage.getCommentsSince(since), storage.getActivitySince(since), storage.listEmployeeRequests(), storage.getLeads(),
       ]);
-      if (!asTeamLead) return res.json(computeOverview({ users, stories, clients, comments, activity, requests, period, range }));
+      if (!asTeamLead) return res.json(computeOverview({ users, stories, clients, leads, comments, activity, requests, period, range }));
       // A team lead gets the same overview, cut down to their own team
       const mates = teamMatesOf(req.user, users);
       const ids = new Set(mates.map((u) => u.id));
       const teamStories = stories.filter((s) => canSeeStory(req.user, s, mates));
       const storyIds = new Set(teamStories.map((s) => s.id));
       const view = computeOverview({
-        users: mates, stories: teamStories, clients,
+        users: mates, stories: teamStories, clients, leads,
         comments: comments.filter((c: any) => storyIds.has(c.storyId)),
         activity: activity.filter((a: any) => ids.has(a.userId)),
         requests: requests.filter((r: any) => ids.has(r.userId)),
@@ -1493,9 +1953,15 @@ export async function registerRoutes(
 
   app.post("/api/users", requireTeamManager, async (req: any, res) => {
     try {
-      const { firstName, lastName, email, userType } = req.body;
-      if (!firstName || !lastName) {
-        return res.status(400).json({ error: "firstName and lastName are required" });
+      const { userType } = req.body;
+      const firstName = String(req.body.firstName ?? '').trim();
+      const lastName = String(req.body.lastName ?? '').trim(); // optional: many people go by one name
+      const email = String(req.body.email ?? '').trim().toLowerCase();
+      if (!firstName) {
+        return res.status(400).json({ error: "Enter the first name." });
+      }
+      if (email && !isEmail(email)) {
+        return res.status(400).json({ error: "That email address does not look right." });
       }
       const type = userType || 'employee';
       if (!isRole(type)) {
@@ -1504,16 +1970,20 @@ export async function registerRoutes(
       if (type === 'founder' && !isFounder(req.user)) {
         return res.status(403).json({ error: "Only founders can create founders." });
       }
+      if (email && (await storage.getUserByEmail(email))) {
+        return res.status(409).json({ error: "A team member with this email already exists." });
+      }
       const user = await storage.createEmployee({
         firstName,
         lastName,
-        email: email ? String(email).trim().toLowerCase() : null,
+        email: email || null,
         userType: type,
         role: legacyRoleColumn(type),
       });
+      await storage.createActivityLog({ entityType: 'user', entityId: user.id, action: 'created', userId: req.user.id, details: `Added team member: ${fullNameOf(user)}` });
       res.status(201).json(user);
     } catch (error) {
-      if ((error as any)?.code === '23505') {
+      if (((error as any)?.code ?? (error as any)?.cause?.code) === '23505') {
         return res.status(409).json({ error: "A team member with this email already exists." });
       }
       console.error('Create employee error:', error);
@@ -1814,10 +2284,26 @@ export async function registerRoutes(
 
   app.delete("/api/leads/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const success = await storage.deleteLead(req.params.id);
-      if (!success) {
+      if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: "Lead not found" });
+      const lead = await storage.getLead(req.params.id);
+      if (!lead) {
         return res.status(404).json({ error: "Lead not found" });
       }
+      // Deleting a lead takes its tasks with it, so only founders may delete one that has any
+      const leadStories = await storage.getStoriesByLead(lead.id);
+      const hasRules = (await storage.listRecurringTasks()).some((t) => t.leadId === lead.id);
+      if ((leadStories.length || hasRules) && !perms.isFounder(req.user)) {
+        return res.status(403).json({ error: "This lead has tasks, so only a founder can delete it. Move it to Lost instead." });
+      }
+      const fileUrls = await collectLeadFileUrls(leadStories);
+      if (!(await storage.deleteLead(lead.id))) {
+        return res.status(404).json({ error: "Lead not found" });
+      }
+      await removeStoredFiles(fileUrls);
+      await storage.createActivityLog({
+        entityType: 'lead', entityId: lead.id, action: 'deleted', userId: req.user.id,
+        details: `Deleted lead: ${lead.name}${leadStories.length ? ` (with ${leadStories.length} task${leadStories.length === 1 ? '' : 's'})` : ''}`,
+      });
       res.status(204).send();
     } catch (error) {
       console.error('Delete lead error:', error);
@@ -2100,6 +2586,66 @@ export async function registerRoutes(
       res.status(500).json({ error: "Failed to run deadline check" });
     }
   });
+
+  // ---- Present / absent ----
+  // Per person and day, from the daily (repeating) stories: updated one = present, nothing by the end of the day = absent.
+  // Founders and the Chief of Staff see and mark everyone, a team lead their own team, everyone else only themselves.
+  const attendancePeople = async (viewer: any) => {
+    const all = await storage.getAllUsers();
+    if (perms.manageTeam(viewer)) return { all, seen: all, canMark: (t: any) => true };
+    const mates = teamMatesOf(viewer, all);
+    const seen = mates.length ? mates : all.filter((u) => u.id === viewer.id);
+    return { all, seen, canMark: (t: any) => mates.length > 0 && t.id !== viewer.id && mates.some((m) => m.id === t.id) };
+  };
+  app.get("/api/attendance", isAuthenticated, async (req: any, res) => {
+    try {
+      if (!ymdOk(req.query.from) || !ymdOk(req.query.to) || req.query.from > req.query.to || Date.parse(req.query.to) - Date.parse(req.query.from) > 100 * 86400000) return res.status(400).json({ error: "Pick a valid date range (up to 100 days)." });
+      const { seen, canMark } = await attendancePeople(req.user);
+      const byId = new Map(seen.map((u) => [u.id, u]));
+      const { days, marks } = await storage.getAttendanceDays(req.query.from, req.query.to, seen.map((u) => u.id));
+      const markOf = new Map(marks.map((m) => [`${m.userId}|${m.markDate}`, m]));
+      const today = istDate();
+      const rows = new Map<string, AttRow>();
+      for (const d of days) {
+        const u = byId.get(d.userId); if (!u) continue;
+        const m = markOf.get(`${d.userId}|${d.date}`);
+        rows.set(`${d.userId}|${d.date}`, { userId: u.id, userName: fullNameOf(u), team: u.team ?? null, date: d.date, stories: d.stories, updated: d.updated, mark: (m?.mark as AttMark) ?? null, markedByName: m?.markedByName ?? null,
+          status: attendanceStatus({ date: d.date, today, updated: d.updated, mark: (m?.mark as AttMark) ?? null }) });
+      }
+      // a hand mark on a day without daily stories still counts
+      for (const m of marks) {
+        const u = byId.get(m.userId); if (!u || rows.has(`${m.userId}|${m.markDate}`)) continue;
+        rows.set(`${m.userId}|${m.markDate}`, { userId: u.id, userName: fullNameOf(u), team: u.team ?? null, date: m.markDate, stories: 0, updated: 0, mark: m.mark as AttMark, markedByName: m.markedByName, status: m.mark as AttMark as AttStatus });
+      }
+      res.json({ today, rows: Array.from(rows.values()), canMarkIds: seen.filter((u) => canMark(u)).map((u) => u.id) });
+    } catch (e) { console.error('Attendance error:', e); res.status(500).json({ error: "Failed to load attendance" }); }
+  });
+  app.put("/api/attendance/mark", isAuthenticated, async (req: any, res) => {
+    try {
+      const { userId, date, mark } = req.body ?? {};
+      if (typeof userId !== 'string' || !ymdOk(date) || !(mark === null || mark === 'absent' || mark === 'present')) return res.status(400).json({ error: "Choose a person, a day and Absent, Present or none." });
+      if (date > istDate()) return res.status(400).json({ error: "A day in the future cannot be marked." });
+      const { seen, canMark } = await attendancePeople(req.user);
+      const target = seen.find((u) => u.id === userId);
+      if (!target || !canMark(target)) return res.status(403).json({ error: "You can mark the people of your own team. Founders and the Chief of Staff can mark anyone." });
+      await storage.setAttendanceMark(userId, date, mark, { id: req.user.id, name: fullNameOf(req.user) });
+      await storage.createActivityLog({ entityType: 'user', entityId: userId, action: 'updated', userId: req.user.id, details: mark ? `Marked ${fullNameOf(target)} ${mark} for ${date}` : `Removed the present/absent mark of ${fullNameOf(target)} for ${date}` });
+      res.json({ ok: true });
+    } catch (e) { console.error('Attendance mark error:', e); res.status(500).json({ error: "Failed to save the mark" }); }
+  });
+
+  // Once after every start: fill the Agentix daily reports of past days from what the Sales people did in the Lead Desk.
+  // Safe to repeat: reports typed by hand are never touched, and a day with no Desk work gets no report.
+  setTimeout(async () => {
+    try {
+      const today = istDate(), from = addDays(today, -90);
+      const acts = await storage.getDeskActivitiesBetween(istStart(from), istStart(addDays(today, 1)));
+      const pairs = new Set<string>();
+      for (const a of acts) if (a.userId) pairs.add(`${a.userId}|${istDate(new Date(a.at))}`);
+      for (const p of Array.from(pairs)) { const [uid, d] = p.split('|'); await syncDeskReport(uid, d); }
+      console.log(`Desk report backfill: checked ${pairs.size} person-day(s)`);
+    } catch (e: any) { console.warn('Desk report backfill failed:', e?.message || e); }
+  }, 20_000);
 
   return httpServer;
 }

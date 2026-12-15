@@ -112,7 +112,7 @@ export function GlobalSearch() {
                     {filteredLeads.map((l: any) => (
                       <div 
                         key={l.id} 
-                        onClick={() => navigateTo(`/leads`)}
+                        onClick={() => navigateTo(`/leads/${l.id}`)}
                         className="p-2 hover:bg-muted rounded-md cursor-pointer flex justify-between items-center"
                       >
                         <div>

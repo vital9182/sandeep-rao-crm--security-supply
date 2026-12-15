@@ -45,6 +45,13 @@ export const perms = {
   viewOverview: (u: U) => ["founder", "chief_of_staff"].includes(roleOf(u)),
   // A team lead sees the overview, board and activity of their own team (users.team) only.
   isTeamLead: (u: U) => roleOf(u) === "team_lead",
+  // The Sales dashboard (revenue and calls reported by the Sales team): founders, chief of staff, accountants,
+  // and the team lead of the Sales team.
+  viewSales: (u: (U & { team?: string | null }) | null | undefined) => ["founder", "chief_of_staff", "accountant"].includes(roleOf(u)) || (roleOf(u) === "team_lead" && u?.team === "Sales"),
+  // The Lead Desk (the Sales calling workspace): founders, chief of staff, the Sales team lead, and anyone a manager switched it on for.
+  leadDeskAccess: (u: (U & { team?: string | null; leadDeskAccess?: boolean | null }) | null | undefined) => ["founder", "chief_of_staff"].includes(roleOf(u)) || (roleOf(u) === "team_lead" && u?.team === "Sales") || u?.leadDeskAccess === true,
+  // Hand Lead Desk leads to someone on the team (one or many at once): founders, chief of staff and team leads.
+  assignDeskLeads: (u: U) => ["founder", "chief_of_staff", "team_lead"].includes(roleOf(u)),
   // Team performance analytics (HR works like an employee here: no team performance, no internal panel).
   viewTeamStats: (u: U) => ["founder", "chief_of_staff"].includes(roleOf(u)),
   // Every story on the boards. Everyone else only sees the stories assigned to them.
