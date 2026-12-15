@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Person } from "@shared/erp/org";
 import { api, done, Row, showError } from "./lib";
 
-export type Task = Row & { title: string; assigneeId: string; assignedBy: string; acceptedAt: string | null; due: string; status: string; priority: string; comments: { by: string; at: string; text: string }[] };
+export type Task = Row & { title: string; assigneeId: string; assignedBy: string; acceptedAt: string | null; due: string; status: string; priority: string; comments: { by: string; at: string; text: string }[]; kind?: "Scheduled" | "Ad-hoc"; quadrant?: number; hours?: number; assignedAt?: string; doneAt?: string | null; quality?: number; rework?: number; verified?: boolean };
 export type Step = { to: string; label: string; slaHours: number; approverName: string; decidedByName: string; startedAt: string | null; decidedAt?: string; decision?: string; note?: string };
 export type Ask = Row & { number: string; typeName: string; kind: string; personId: string; personName: string; personCode: string; division: string; status: string; current: number; steps: Step[]; withName: string; dueAt: string | null; overdueHours: number; escalatedNames: string[]; forMe: boolean; canDecide: boolean };
 export type AskData = { requests: Ask[]; types: (Row & { route: Step[] })[]; balance: { type: string; total: number; used: number; pending: number; left: number }[] };

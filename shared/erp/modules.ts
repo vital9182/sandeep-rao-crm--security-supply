@@ -153,6 +153,7 @@ export const MODULES: Module[] = [
     key: "tasks", label: "Tasks", icon: "ListTodo", self: true, screens: [
       { key: "board", label: "Task Board", help: "Your own work, work sent to you, and work you gave to others.", features: [], view: "taskBoard" },
       { key: "team", label: "Team Overview", help: "How everyone below you is doing: open, late and waiting.", features: [], view: "taskTeam", who: "manager" },
+      { key: "performance", label: "Performance Dashboard", help: "Who is productive: scores, ranking by role, late work, quality and what each manager should do next.", features: [], view: "performance", who: "manager" },
       { key: "org", label: "Organisation", help: "Who reports to whom, with the open work against each name.", features: [], view: "orgChart" },
       { key: "repeat", label: "Repeating Tasks", help: "Set up once; the task appears on the right day by itself.", features: [], view: "taskRepeat", who: "manager" },
     ],

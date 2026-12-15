@@ -29,7 +29,7 @@ export function NewTask({ onClose, assigneeId }: { onClose: () => void; assignee
   const me = useMe();
   const { data: people = [] } = useOrg();
   const act = useAct("tasks");
-  const [v, setV] = useState({ title: "", description: "", assigneeId: assigneeId ?? me.employeeId ?? "", priority: "Medium", due: `${isoDate()}T18:00` });
+  const [v, setV] = useState({ title: "", description: "", assigneeId: assigneeId ?? me.employeeId ?? "", priority: "Medium", due: `${isoDate()}T18:00`, quadrant: "2", hours: "1" });
   const options = personOptions(assignable(people, me.employeeId ?? "", me.isAdmin));
   return (
     <Modal title="New task" onClose={onClose}>
@@ -39,6 +39,10 @@ export function NewTask({ onClose, assigneeId }: { onClose: () => void; assignee
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium">Priority<Select label="Priority" value={v.priority} onChange={(x) => setV({ ...v, priority: x })} options={[...PRIORITIES]} /></label>
         <label className="text-sm font-medium">Due<input type="datetime-local" className={inputClass} value={v.due} onChange={(e) => setV({ ...v, due: e.target.value })} /></label>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-medium">How important is it?<Select label="How important is it?" value={v.quadrant} onChange={(x) => setV({ ...v, quadrant: x })} options={[{ value: "1", label: "Urgent and important" }, { value: "2", label: "Important, not urgent" }, { value: "3", label: "Urgent, not important" }, { value: "4", label: "Neither" }]} /></label>
+        <label className="text-sm font-medium">Hours it should take<input type="number" min={0} max={40} className={inputClass} value={v.hours} onChange={(e) => setV({ ...v, hours: e.target.value })} /></label>
       </div>
       <Button disabled={!v.title.trim() || !v.assigneeId || act.isPending}
         onClick={() => act.mutate({ url: "/api/tasks", body: v, message: v.assigneeId === me.employeeId ? "Added to your work" : "Sent. It waits until they accept it." }, { onSuccess: onClose })}>Create task</Button>
@@ -87,6 +91,13 @@ function TaskDialog({ task, people, onClose }: { task: Task; people: Person[]; o
           <label className="text-sm font-medium">Status<Select label="Status" value={task.status} onChange={(x) => send("status", x)} options={[...TASK_STATUSES]} /></label>
           <label className="text-sm font-medium">Reassign<Select label="Reassign" value="" onChange={(x) => x && send("reassign", x, "Reassigned", onClose)} placeholder="Keep as it is" options={personOptions(assignable(people, me.employeeId ?? "", me.isAdmin))} /></label>
         </div>
+      )}
+      {task.status === "Done" && task.assigneeId !== me.employeeId && (me.isAdmin || task.assignedBy === me.employeeId) && (
+        <Card className="space-y-2 p-3">
+          <div className="text-sm font-semibold">{task.verified ? `Verified: quality ${task.quality}/5` : "Check this work"}</div>
+          {!task.verified && <div className="flex flex-wrap items-center gap-1">{[1, 2, 3, 4, 5].map((q) => <Button key={q} size="sm" variant="outline" className="h-8 w-8 p-0" aria-label={`Verify with quality ${q}`} onClick={() => send("verify", String(q), `Verified, ${q}/5`)}>{q}</Button>)}<span className="text-xs text-muted-foreground">Rate 1 to 5 to verify</span></div>}
+          <div className="flex gap-2"><input aria-label="What to correct" className={inputClass} placeholder="Not right? Say what to correct" value={reason} onChange={(e) => setReason(e.target.value)} /><Button variant="outline" disabled={!reason.trim()} onClick={() => send("rework", reason, "Sent back for rework", onClose)}>Send back</Button></div>
+        </Card>
       )}
       <div>
         <div className="mb-1 flex items-center gap-1 text-sm font-semibold"><MessageSquare className="h-4 w-4" /> Comments</div>

@@ -71,7 +71,7 @@ async function materializeRepeats() {
   for (const r of await list("taskRepeats")) {
     const due = r.every === "Every day" ? today.getDay() !== 0 : r.every === "Every week" ? today.getDay() === Number(r.weekday) : today.getDate() === Number(r.monthDay);
     if (!due || r.paused) continue;
-    const data = { title: r.title, description: r.description ?? "", assigneeId: r.assigneeId, assignedBy: r.createdBy, priority: r.priority, due: `${date}T${r.time || "18:00"}`, status: "To Do", acceptedAt: new Date().toISOString(), comments: [], repeatId: r.id, date };
+    const data = { title: r.title, description: r.description ?? "", assigneeId: r.assigneeId, assignedBy: r.createdBy, priority: r.priority, due: `${date}T${r.time || "18:00"}`, status: "To Do", acceptedAt: new Date().toISOString(), comments: [], repeatId: r.id, date, kind: "Scheduled", quadrant: Number(r.quadrant) || 2, hours: Number(r.hours) || 1, assignedAt: new Date().toISOString() };
     await sql`insert into erp_records (collection, data) values ('tasks', ${sql.json(data)}) on conflict do nothing`;
   }
 }
@@ -224,6 +224,7 @@ export function registerWorkRoutes(app: Express, guard: RequestHandler) {
       title: clean(b.title, 200), description: clean(b.description), assigneeId: b.assigneeId, assignedBy: me.id,
       priority: PRIORITIES.includes(b.priority) ? b.priority : "Medium", due: clean(b.due, 16), status: "To Do",
       acceptedAt: b.assigneeId === me.id ? new Date().toISOString() : null, comments: [],
+      kind: "Ad-hoc", quadrant: [1, 2, 3, 4].includes(Number(b.quadrant)) ? Number(b.quadrant) : 2, hours: Math.min(40, Math.max(0, Number(b.hours) || 1)), assignedAt: new Date().toISOString(),
     });
     res.json({ ok: true });
   }));
@@ -251,6 +252,17 @@ export function registerWorkRoutes(app: Express, guard: RequestHandler) {
       if (!TASK_STATUSES.includes(value)) throw new Refused("Unknown status.");
       if (!t.acceptedAt) throw new Refused("Accept the task first.");
       await put(t.id, { status: value, ...(value === "Done" ? { doneAt: new Date().toISOString() } : {}) });
+    } else if (action === "verify") {
+      // The person who gave the work checks it and rates its quality; nobody verifies their own work
+      if (mine || !boss) throw new Refused("Only the person who gave this work, or their manager, can verify it.", 403);
+      if (t.status !== "Done") throw new Refused("Only finished work can be verified.");
+      const quality = Math.min(5, Math.max(1, Math.round(Number(value))));
+      if (!quality) throw new Refused("Give a rating from 1 to 5.");
+      await put(t.id, { verified: true, quality, verifiedBy: me.id, verifiedAt: new Date().toISOString(), comments: note(`Verified, quality ${quality}/5${clean(req.body?.note) ? `: ${clean(req.body.note)}` : ""}`) });
+    } else if (action === "rework") {
+      if (mine || !boss) throw new Refused("Only the person who gave this work, or their manager, can send it back.", 403);
+      if (!clean(value)) throw new Refused("Say what needs to be corrected.");
+      await put(t.id, { status: "In Progress", verified: false, doneAt: null, rework: Number(t.rework || 0) + 1, comments: note(`Sent back for rework: ${clean(value)}`) });
     } else if (action === "comment") {
       if (!clean(value)) throw new Refused("Write a comment first.");
       await put(t.id, { comments: note(clean(value)) });

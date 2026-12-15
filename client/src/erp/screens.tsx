@@ -16,10 +16,11 @@ import { CheckinReview, MyAttendance } from "./views/field";
 import { AuditLog, ExpiryAlerts, Outbox } from "./views/admin";
 import { Collections, Coverage, Profit } from "./views/insights";
 import { Forecast } from "./views/forecast";
+import { Performance } from "./views/performance";
 import { Items, Moves, PurchaseOrders, Receive, Stock } from "./views/inventory";
 
 const VIEWS: Record<string, React.ComponentType<{ screen: Screen }>> = {
-  taskBoard: TaskBoard, taskTeam: TaskTeam, orgChart: OrgChart, taskRepeat: TaskRepeat,
+  taskBoard: TaskBoard, taskTeam: TaskTeam, performance: Performance, orgChart: OrgChart, taskRepeat: TaskRepeat,
   myRequests: MyRequests, requestApprovals: RequestApprovals, leaveBalance: LeaveBalance, myDocuments: MyDocuments, slaBoard: SlaBoard,
   myLearning: MyLearning, learningReport: LearningReport,
   renewals: Renewals, posting: PostingOrders,

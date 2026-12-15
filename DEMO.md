@@ -128,3 +128,11 @@ The repo includes `vercel.json`, `vite.demo.config.ts`, `script/build-demo.ts` a
 Notes: sign-in cookies are signed (`SESSION_SECRET`), so set it, or anyone could forge a login. The login rate limit is kept per function instance. The microphone needs HTTPS, which Vercel gives.
 
 Speed on Vercel: `vercel.json` pins the function to Mumbai (`bom1`), next to the Supabase database (ap-south-1). Keep them in the same region; a function in the US makes every database call about 200 ms slower. Every push to the connected branch deploys automatically.
+
+## Performance Dashboard (Tasks > Performance Dashboard)
+
+For managers and above; each person sees their own team. Eleven sections: Company Overview, Department Performance, Employee Ranking, Individual Scorecard, Pending / Overdue Tasks, Scheduled vs Ad-hoc, Productivity Trends, Quadrant Time View, Quality & Rework, Manager Action Queue and Reports (CSV downloads). Filters: department, manager and the date range.
+
+The score (0 to 100) is: verified output 40%, completion and due-date discipline 25%, quality and rework 20%, ownership and updates 10%, quadrant (important vs urgent) 5%. The weights can be changed on the screen. People are ranked only within the same role. A person needs at least 3 tasks in the period to be scored.
+
+"Verified" means the person who gave the work checked it and rated it 1 to 5 (task window, or Manager Action Queue). Work can also be sent back for rework. New tasks ask for importance (quadrant) and hours. The demo carries three months of generated task history so the dashboard is full from the first login.

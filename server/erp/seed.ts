@@ -387,6 +387,53 @@ for (const [from, to, title, every, weekday, monthDay] of [
   [hrHead, hrExec, "Run payroll attendance check", "Every month", 1, 25], [officers[0], supervisor, "Morning roll call and report", "Every day", 1, 1],
 ] as const) add("taskRepeats", { title, assigneeId: to.id, createdBy: from.id, priority: "Medium", every, weekday, monthDay, time: "18:00" });
 
+// ---- Three months of task history, so the performance dashboard has something real to rank and trend ----
+// Each person gets a steady habit (how reliable they are) and a direction (improving or slipping), so scores differ and trends point both ways.
+{
+  const TITLES: Record<string, string[]> = {
+    Operations: ["Site visit and report", "Check guard attendance and turnout", "Collect signed muster sheets", "Resolve a client complaint at the site", "Night patrol audit", "Uniform and kit inspection", "Arrange a reliever for an absent guard", "Review incident register"],
+    "CRM & Support": ["Close open client complaints", "Call back clients with pending issues", "Prepare the weekly client service report", "Update client contact records"],
+    "Business Development": ["Meet new prospects", "Send quotations to enquiries", "Follow up on pending proposals", "Update the sales pipeline"],
+    "Digital Marketing": ["Publish this week's social posts", "Run the enquiry campaign report", "Update the website content", "Collect client testimonials"],
+    "GeM & Tenders": ["Prepare a tender document", "Submit a bid on the portal", "Track tender results", "Renew tender registrations"],
+    "HR & Admin": ["Complete police verification files", "Issue ID cards to new joiners", "Update the joining and exit records", "Review leave and attendance corrections"],
+    "Accounts & Finance": ["Reconcile bank receipts", "Raise and send client bills", "Follow up overdue payments", "Prepare the compliance filings"],
+    "Associate Director": ["Review branch performance", "Approve the manpower plan", "Client escalation meeting"],
+  };
+  const everyone = [bm, bmBhiwadi, crmHead, hrHead, accHead, bdExec, marketing, gem, hrExec, accExec, telecaller, ...officers, ...supervisors.slice(0, 12)];
+  const quad = (diligence: number) => { const r = rand(); return r < 0.22 ? 1 : r < 0.22 + 0.2 + diligence * 0.25 ? 2 : r < 0.9 ? 3 : 4; };
+  const stamp = (offsetDays: number, hour = 18) => { const d = new Date(now); d.setDate(d.getDate() + offsetDays); d.setHours(hour, 0, 0, 0); return d; };
+  everyone.forEach((p, idx) => {
+    const boss = employees.find((e) => e.id === p.reportsTo) ?? ad;
+    const diligence = 0.45 + rand() * 0.5, direction = (rand() - 0.45) * 0.5;
+    const titles = TITLES[p.division] ?? TITLES.Operations;
+    const count = 50 + Math.floor(rand() * 26);
+    for (let k = 0; k < count; k++) {
+      const age = Math.floor(rand() * 88) + 1; // days ago the work was due
+      const recency = 1 - age / 90;
+      const chance = Math.min(0.98, Math.max(0.2, diligence + direction * (recency - 0.5)));
+      // Old work is almost always closed by now, some of it late; only recent work is still open
+      const done = rand() < (age > 21 ? chance + (1 - chance) * 0.8 : chance);
+      const kind = rand() < 0.35 ? "Scheduled" : "Ad-hoc";
+      const due = stamp(-age);
+      const assigned = stamp(-age - 1 - Math.floor(rand() * 5), 10);
+      const finished = done ? new Date(due.getTime() + (rand() < diligence ? -rand() * 40 : 20 + rand() * 90) * 3_600_000) : null;
+      const rework = done && rand() < (1 - diligence) * 0.55 ? 1 + (rand() < 0.25 ? 1 : 0) : 0;
+      const verified = done && finished! < new Date(now.getTime() - 86_400_000) && rand() < 0.82;
+      const quality = Math.max(1, Math.min(5, Math.round(1.6 + diligence * 3.3 + (rand() - 0.5) * 1.6 - rework * 0.6)));
+      const open = done ? null : rand() < 0.2 ? "Blocked" : rand() < 0.5 ? "In Progress" : "To Do";
+      add("tasks", {
+        title: `${titles[(idx + k) % titles.length]}${kind === "Scheduled" ? "" : ` (${["Zenith Mall", "Orbit Tech Park", "Lotus Hospitals", "Vertex Pharma", "Meridian"][k % 5]})`}`,
+        description: "", assigneeId: p.id, assignedBy: boss.id, priority: rand() < 0.2 ? "High" : "Medium", due: `${iso(due)}T18:00`, assignedAt: assigned.toISOString(),
+        acceptedAt: new Date(assigned.getTime() + 3_600_000 * (1 + rand() * 20)).toISOString(), status: done ? "Done" : open, kind, quadrant: quad(diligence), hours: 1 + Math.floor(rand() * 6),
+        ...(done ? { doneAt: finished!.toISOString(), rework, verified, ...(verified ? { quality, verifiedBy: boss.id } : {}) } : {}),
+        comments: rand() < 0.3 + diligence * 0.55 ? [{ by: p.name, at: new Date(assigned.getTime() + 8 * 3_600_000).toISOString(), text: done ? "On it, will update when finished." : "Started. Waiting for one input." }] : [],
+        ...(open === "Blocked" ? { comments: [{ by: p.name, at: due.toISOString(), text: "Waiting for the client to confirm." }] } : {}),
+      }, assigned);
+    }
+  });
+}
+
 // ---- Request types: who approves, in what order, within how many hours ----
 const step = (to: string, label: string, slaHours: number) => ({ to, label, slaHours });
 const type = (name: string, kind: string, help: string, steps: ReturnType<typeof step>[]) => add("requestTypes", { name, kind, help, steps });
