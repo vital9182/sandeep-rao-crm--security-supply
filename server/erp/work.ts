@@ -3,7 +3,7 @@
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import { sql, nextNumber } from "./db.js";
 import { audit, notifyPerson } from "./extras.js";
-import { APPROVER_OPTIONS, LEAVE_TYPES, managersOf, Person, PRIORITIES, TASK_STATUSES, teamOf } from "../../shared/erp/org.js";
+import { APPROVER_OPTIONS, ASSOCIATE, LEAVE_TYPES, managersOf, Person, PRIORITIES, TASK_STATUSES, teamOf, TOP } from "../../shared/erp/org.js";
 
 type Req = Request & { user?: any };
 type Rec = Record<string, any> & { id: string };
@@ -144,6 +144,15 @@ async function markLeaveInAttendance(r: Rec, company: string) {
 }
 
 /** Raises a request for the signed-in person, after checking the rules. */
+/** Who a request goes to, in order. The CEO, the Managing Director and the Associate Director do not ask their own boss for a uniform or an ID card (only leave and grievances go up), and nobody approves the same request twice in a row. */
+export function routeFor(c: { people: Person[] }, me: Person, type: Rec) {
+  const senior = [TOP, ASSOCIATE].includes(me.division);
+  const steps = type.steps.filter((s: any) => APPROVER_OPTIONS.includes(s.to) && !(senior && s.to === "Reporting manager" && !["Leave", "Grievance"].includes(type.kind)))
+    .map((s: any) => ({ to: s.to, label: s.label || s.to, slaHours: Number(s.slaHours) || 24, approverId: approverFor(c, me, s.to)?.id ?? "" }))
+    .filter((s: any) => s.approverId);
+  return steps.filter((s: any, i: number) => i === 0 || s.approverId !== steps[i - 1].approverId);
+}
+
 export async function createRequest(c: Ctx, b: Record<string, any>) {
   const me = mustBePerson(c);
   const type = await one("requestTypes", String(b.typeId));
@@ -162,8 +171,7 @@ export async function createRequest(c: Ctx, b: Record<string, any>) {
     if (data.days > balance.left) throw new Refused(`You have only ${balance.left} day(s) of ${b.leaveType.toLowerCase()} left.`);
   }
   const now = new Date().toISOString();
-  const steps = type.steps.filter((s: any) => APPROVER_OPTIONS.includes(s.to)).map((s: any) => ({ to: s.to, label: s.label || s.to, slaHours: Number(s.slaHours) || 24, approverId: approverFor(c, me, s.to)?.id ?? "" }))
-    .filter((s: any) => s.approverId);
+  const steps = routeFor(c, me, type);
   data.number = await nextNumber("requests");
   data.steps = steps.map((s: any, i: number) => ({ ...s, startedAt: i === 0 ? now : null }));
   data.current = 0;
@@ -283,7 +291,7 @@ export function registerWorkRoutes(app: Express, guard: RequestHandler) {
     const [requests, types] = await Promise.all([list("requests"), list("requestTypes")]);
     res.json({
       requests: requests.map((r) => decorate(c, r)).filter((r) => r.canSee).reverse(),
-      types: types.map((t) => ({ ...t, route: c.me ? t.steps.map((s: any) => ({ ...s, approverName: approverFor(c, c.me!, s.to)?.name ?? "—" })) : t.steps })),
+      types: types.map((t) => ({ ...t, route: c.me ? routeFor(c, c.me, t).map((s: any) => ({ ...s, approverName: c.name(s.approverId) })) : t.steps })),
       balance: c.me ? leaveBalance(requests, c.me.id) : [],
     });
   }));
