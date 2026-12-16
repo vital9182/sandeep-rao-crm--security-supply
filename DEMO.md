@@ -138,3 +138,10 @@ The score (0 to 100) is: verified output 40%, completion and due-date discipline
 "Verified" means the person who gave the work checked it and rated it 1 to 5 (task window, or Manager Action Queue). Work can also be sent back for rework. New tasks ask for importance (quadrant) and hours. The demo carries three months of generated task history so the dashboard is full from the first login.
 
 **Database connections on Vercel.** Every Vercel function instance opens its own connections, so use Supabase's **transaction pooler** (same host and user, port **6543**) for `DATABASE_URL` on Vercel. The session pooler (port 5432) allows only 15 connections in all and the site starts answering "Something went wrong". Keep 5432 in `.env.demo.local` for your own computer and for `npm run demo:reset`.
+
+## Overview, role pages and phone view
+
+- `/about` (also the first page for a visitor who is not signed in): what the product does, the six-step journey as a moving flow chart, problems solved, a card for each of the 14 roles and a picture of how phone check-in works.
+- `/role/<login>` (for example `/role/guard`): the role in simple words with an everyday example, its flow chart, what it can do on a phone, and sign-in buttons.
+- `/phone`: the real app inside an Android-style frame, with the screens each role would use on a phone. Inside this frame only, check-in falls back to the site's own map pin when the computer has no usable location, and says so on screen.
+- `/login`: the plain sign-in page.

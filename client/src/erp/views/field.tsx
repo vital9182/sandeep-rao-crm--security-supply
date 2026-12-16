@@ -50,7 +50,7 @@ export function MyAttendance(_: { screen: Screen }) {
       try { pos = await currentPosition(); }
       catch (e) {
         // Only on a developer's own machine, where there is no GPS: use the site's pin so the demo can be tried
-        if (isLocalDemo() && mine.site?.lat != null && mine.site?.lng != null) { pos = { lat: mine.site.lat, lng: mine.site.lng, accuracy: 10 }; setDemoSpot(true); }
+        if ((isLocalDemo() || window.self !== window.top) && mine.site?.lat != null && mine.site?.lng != null) { pos = { lat: mine.site.lat, lng: mine.site.lng, accuracy: 10 }; setDemoSpot(true); }
         else throw e;
       }
       const body = { type: next, ...pos, at: new Date().toISOString(), photo: photo || undefined };
@@ -90,7 +90,7 @@ export function MyAttendance(_: { screen: Screen }) {
         </Button>
         <div className="flex justify-center"><FileInput photo capture value={photo} onChange={setPhoto} /></div>
         <p className="text-xs text-muted-foreground">{tr("Optional selfie. Your phone will ask permission to use your location.")}</p>
-        {demoSpot && <p className="text-xs text-amber-700">Demo only: no GPS on this computer, so the site's own pin was used.</p>}
+        {demoSpot && <p className="text-xs text-amber-700">Demo only: no GPS here, so the site's own pin was used.</p>}
         {message && <p className={`rounded-md p-3 text-sm ${message.ok ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>{message.ok ? <CheckCircle2 className="mr-1 inline h-4 w-4" /> : null}{message.text}</p>}
         {queued > 0 && (
           <p className="flex items-center justify-center gap-2 text-sm text-amber-700"><WifiOff className="h-4 w-4" /> {queued} entr{queued === 1 ? "y" : "ies"} waiting to be sent

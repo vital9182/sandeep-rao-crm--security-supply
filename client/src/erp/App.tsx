@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Route, Switch, useLocation } from "wouter";
-import { GraduationCap, LifeBuoy, ListTodo, Building2, FileCheck2, Home as HomeIcon, ListChecks, LogOut, MapPin, Menu, Moon, Package, Receipt, ShieldCheck, Sun, TrendingUp, UserPlus, Wallet, X } from "lucide-react";
+import { Link, Redirect, Route, Switch, useLocation } from "wouter";
+import { BookOpen, Smartphone, GraduationCap, LifeBuoy, ListTodo, Building2, FileCheck2, Home as HomeIcon, ListChecks, LogOut, MapPin, Menu, Moon, Package, Receipt, ShieldCheck, Sun, TrendingUp, UserPlus, Wallet, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,8 @@ import { ScreenView } from "./screens";
 import { Home, Features } from "./pages/home";
 import { Login, MobileEnrol, EnquiryForm } from "./pages/public";
 import { Notifications } from "./pages/notifications";
+import { Landing, RolePage } from "./landing/pages";
+import { PhoneView } from "./landing/phone";
 import { Assistant } from "./pages/assistant";
 import { VoiceAgent } from "./pages/voice";
 import { LangToggle } from "./views/insights";
@@ -60,7 +62,7 @@ function Shell({ me }: { me: Me }) {
       </Link>
     );
   };
-  const logout = async () => { await api("POST", "/api/logout"); qc.clear(); window.location.href = "/"; };
+  const logout = async () => { await api("POST", "/api/logout"); qc.clear(); window.location.href = "/about"; };
   return (
     <CompanyContext.Provider value={company}>
       <div className="flex min-h-dvh bg-background">
@@ -82,12 +84,12 @@ function Shell({ me }: { me: Me }) {
               );
             })}
           </nav>
-          <div className="border-t pt-2">{item("/features", "All features", ListChecks)}</div>
+          <div className="border-t pt-2">{item("/features", "All features", ListChecks)}{item("/about", "How it works", BookOpen)}{item("/phone", "Mobile view", Smartphone)}</div>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur sm:px-6">
             <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setMenu(true)}><Menu /></Button>
-            <Select label="Company" className="w-28 sm:w-60" value={company} onChange={setCompany} options={[{ value: "All", label: "All companies" }, ...companies.map((c) => ({ value: c, label: c }))]} />
+            <Select label="Company" className="w-20 min-w-0 sm:w-60" value={company} onChange={setCompany} options={[{ value: "All", label: "All companies" }, ...companies.map((c) => ({ value: c, label: c }))]} />
             <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
               <LangToggle />
               <Notifications me={me} />
@@ -116,9 +118,13 @@ export default function App() {
   return (
     <Switch>
       <Route path="/enquiry" component={EnquiryForm} />
+      <Route path="/about" component={Landing} />
+      <Route path="/role/:id">{(p) => <RolePage id={p.id!} />}</Route>
+      <Route path="/phone"><PhoneView me={me} /></Route>
+      <Route path="/login">{me ? <Redirect to="/" /> : <Login />}</Route>
       <Route>
         {isLoading ? <div className="p-10 text-center text-muted-foreground">Loading…</div>
-          : !me ? <Login />
+          : !me ? <Switch><Route path="/" component={Landing} /><Route><Login /></Route></Switch>
           : <Switch><Route path="/m"><MobileEnrol me={me} /></Route><Route><Shell me={me} /></Route></Switch>}
       </Route>
     </Switch>

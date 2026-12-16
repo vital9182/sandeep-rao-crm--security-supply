@@ -27,6 +27,7 @@ export function Login() {
           <ShieldCheck className="mx-auto h-10 w-10 text-primary" />
           <h1 className="mt-2 text-xl font-bold">Workforce Suite</h1>
           <p className="text-sm text-muted-foreground">Sign in with your user ID and password</p>
+          <a href="/about" className="text-sm font-medium text-primary hover:underline">What does this app do?</a>
         </div>
         <form className="space-y-3" onSubmit={async (e) => {
           e.preventDefault();
