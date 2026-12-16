@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { inScope, redact, scopeOf } from "./scope.js";
 import type { Express, NextFunction, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
@@ -108,7 +109,8 @@ export function registerDemoRoutes(app: Express) {
     const names = String(req.query.c ?? "").split(",").filter((c) => read.has(c));
     const rows = names.length ? await sql`select * from erp_records where collection in ${sql(names)} order by created_at, id` : [];
     const out: Record<string, any[]> = Object.fromEntries(names.map((n) => [n, []]));
-    for (const r of rows) if (allowedCompany(req.user, r.data)) out[r.collection].push(row(r));
+    const scope = await scopeOf(req.user);
+    for (const r of rows) if (allowedCompany(req.user, r.data) && inScope(scope, r.collection, r.data, r.id)) out[r.collection].push(redact(req.user, r.collection, row(r)));
     res.json(out);
   }));
 
@@ -125,6 +127,7 @@ export function registerDemoRoutes(app: Express) {
       if (self?.designation === "Field Officer") data.employeeId = req.user.employeeId;
     }
     if (!allowedCompany(req.user, data)) return res.status(403).json({ message: "You do not have access to this company." });
+    if (!inScope(await scopeOf(req.user), String(req.params.collection), data)) return res.status(403).json({ message: "You can only work within your own branch." });
     await assertUnlocked(req.params.collection, data);
     const saved = await insert(req.params.collection, await beforeWrite("create", req.params.collection, data, req.user));
     await audit(req.user, "Created", req.params.collection, saved.id, await describe(saved));
@@ -136,6 +139,8 @@ export function registerDemoRoutes(app: Express) {
     const [old] = await sql`select * from erp_records where id = ${req.params.id} and collection = ${req.params.collection}`;
     if (!old) return res.status(404).json({ message: "Record not found." });
     if (!allowedCompany(req.user, old.data) || !allowedCompany(req.user, { ...old.data, ...patch })) return res.status(403).json({ message: "You do not have access to this company." });
+    const scope = await scopeOf(req.user);
+    if (!inScope(scope, old.collection, old.data, old.id) || !inScope(scope, old.collection, { ...old.data, ...patch }, old.id)) return res.status(403).json({ message: "You can only work within your own branch." });
     await assertUnlocked(req.params.collection, old.data);
     await assertUnlocked(req.params.collection, { ...old.data, ...patch });
     const [r] = await sql`update erp_records set data = data || ${sql.json(patch)}, updated_at = now() where id = ${old.id} returning *`;
@@ -148,6 +153,7 @@ export function registerDemoRoutes(app: Express) {
     const [old] = await sql`select * from erp_records where id = ${req.params.id} and collection = ${req.params.collection}`;
     if (!old) return res.status(404).json({ message: "Record not found." });
     if (!allowedCompany(req.user, old.data)) return res.status(403).json({ message: "You do not have access to this company." });
+    if (!inScope(await scopeOf(req.user), old.collection, old.data, old.id)) return res.status(403).json({ message: "You can only work within your own branch." });
     await assertUnlocked(req.params.collection, old.data);
     await beforeWrite("delete", req.params.collection, old.data, req.user);
     await sql`delete from erp_records where id = ${old.id}`;

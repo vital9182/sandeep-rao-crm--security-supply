@@ -1,5 +1,6 @@
 // Extra server rules: audit trail, month lock, self check-in with site boundary, location trail,
 // Excel import at go-live, and email / WhatsApp / SMS notifications.
+import { inScope, scopeOf } from "./scope.js";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import nodemailer, { type Transporter } from "nodemailer";
 import { sql } from "./db.js";
@@ -282,7 +283,7 @@ export function registerExtras(app: Express, { guard, insert, allowedCompany }: 
 
   app.post("/api/checkins/:id/accept", guard, can("operations.checkins"), wrap(async (req, res) => {
     const [c] = await sql`select id, data from erp_records where id = ${req.params.id} and collection = 'checkins'`;
-    if (!c || !allowedCompany(req.user, c.data)) throw new Refused("Check-in not found.", 404);
+    if (!c || !allowedCompany(req.user, c.data) || !inScope(await scopeOf(req.user), "checkins", c.data)) throw new Refused("Check-in not found.", 404);
     const [e] = await sql`select id, data from erp_records where id = ${c.data.employeeId} and collection = 'employees'`;
     if (!e) throw new Refused("Employee not found.", 404);
     if (c.data.type === "In") await markPresent({ ...e.data, id: e.id }, c.data.date);
@@ -364,7 +365,7 @@ export function registerExtras(app: Express, { guard, insert, allowedCompany }: 
     res.json(result);
   }));
 
-  app.get("/api/expiries", guard, can("compliance.expiry"), wrap(async (_req, res) => res.json(await expiries(60))));
+  app.get("/api/expiries", guard, can("compliance.expiry"), wrap(async (_req, res) => { const scope = await scopeOf((_req as any).user); res.json((await expiries(60)).filter((e: any) => !scope || !e.personId || scope.people.has(e.personId))); }));
 
   app.post("/api/notify/expiry-digest", guard, can("compliance.expiry"), wrap(async (req, res) => {
     const list = await expiries(30);

@@ -12,7 +12,7 @@ export function RangeBar({ className }: { className?: string }) {
   const today = isoDate();
   return (
     <div className={cn("space-y-2 rounded-xl border bg-card p-3", className)} role="group" aria-label="Date range">
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] sm:flex-wrap">
         <CalendarRange className="mr-1 h-4 w-4 text-muted-foreground" aria-hidden />
         {PRESETS.map((p) => (
           <button key={p.key} aria-pressed={state.preset === p.key} onClick={() => setRange({ preset: p.key, ...(p.key === "custom" ? { from: range.from, to: range.to } : {}) })}

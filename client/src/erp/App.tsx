@@ -31,11 +31,11 @@ function ModulePage({ me, moduleKey, screenName }: { me: Me; moduleKey: string; 
     <div className="space-y-4">
       <div>
         <div className="text-sm text-muted-foreground">{module.label}</div>
-        <h1 className="text-2xl font-semibold">{screen.label}</h1>
-        <p className="text-sm text-muted-foreground">{screen.help}</p>
+        <h1 className="text-xl font-semibold sm:text-2xl">{screen.label}</h1>
+        <p className="hidden text-sm text-muted-foreground sm:block">{screen.help}</p>
       </div>
       {module.screens.length > 1 && (
-        <nav className="flex flex-wrap gap-x-1 border-b" aria-label={`${module.label} menu`}>
+        <nav className="flex gap-x-1 overflow-x-auto border-b [scrollbar-width:none] sm:flex-wrap" aria-label={`${module.label} menu`}>
           {module.screens.map((s) => (
             <Link key={s.key} href={`/${module.key}/${s.key}`} className={cn("whitespace-nowrap border-b-2 px-3 py-2 text-sm", s.key === screen.key ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>{s.label}</Link>
           ))}
@@ -43,6 +43,24 @@ function ModulePage({ me, moduleKey, screenName }: { me: Me; moduleKey: string; 
       )}
       <ScreenView key={`${module.key}.${screen.key}`} screen={screen} />
     </div>
+  );
+}
+
+const IN_PHONE = window.self !== window.top;
+
+/** The tabs along the bottom on a phone: the few things a person opens every day. */
+function BottomBar({ me, location, onMenu }: { me: Me; location: string; onMenu: () => void }) {
+  const picks = ([
+    ["services.attendance", "/services/attendance", "Check in", MapPin], ["tasks.board", "/tasks/board", "Tasks", ListTodo],
+    ["services.approvals", "/services/approvals", "Approvals", ShieldCheck], ["services.requests", "/services/requests", "Requests", LifeBuoy],
+  ] as const).filter(([key]) => me.access.includes(key)).slice(0, 3);
+  const tab = "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium";
+  return (
+    <nav aria-label="Phone tabs" className="fixed inset-x-0 bottom-0 z-20 flex border-t bg-card lg:hidden">
+      <Link href="/" className={cn(tab, location === "/" ? "text-primary" : "text-muted-foreground")}><HomeIcon className="h-5 w-5" />Home</Link>
+      {picks.map(([key, href, label, Icon]) => <Link key={key} href={href} className={cn(tab, location === href ? "text-primary" : "text-muted-foreground")}><Icon className="h-5 w-5" />{label}</Link>)}
+      <button onClick={onMenu} className={cn(tab, "text-muted-foreground")}><Menu className="h-5 w-5" />More</button>
+    </nav>
   );
 }
 
@@ -89,7 +107,8 @@ function Shell({ me }: { me: Me }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur sm:px-6">
             <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setMenu(true)}><Menu /></Button>
-            <Select label="Company" className="w-20 min-w-0 sm:w-60" value={company} onChange={setCompany} options={[{ value: "All", label: "All companies" }, ...companies.map((c) => ({ value: c, label: c }))]} />
+            <div className="hidden sm:block"><Select label="Company" className="w-60" value={company} onChange={setCompany} options={[{ value: "All", label: "All companies" }, ...companies.map((c) => ({ value: c, label: c }))]} /></div>
+            <Link href="/" aria-label="Home" className="shrink-0 text-primary sm:hidden"><ShieldCheck className="h-6 w-6" /></Link>
             <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
               <LangToggle />
               <Notifications me={me} />
@@ -106,8 +125,9 @@ function Shell({ me }: { me: Me }) {
             </Switch>
           </main>
         </div>
-        <Assistant />
-        <VoiceAgent me={me} />
+        <BottomBar me={me} location={location} onMenu={() => setMenu(true)} />
+        {/* Inside the phone frame the round help buttons would cover the screen */}
+        {!IN_PHONE && <><Assistant /><VoiceAgent me={me} /></>}
       </div>
     </CompanyContext.Provider>
   );

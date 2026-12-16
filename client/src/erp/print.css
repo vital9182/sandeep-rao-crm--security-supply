@@ -5,3 +5,6 @@
   .print-root .no-print { display: none !important; }
   .print-root .print-page { box-shadow: none !important; max-width: none !important; padding: 0 !important; }
 }
+
+/* Inside the phone frame a phone has no visible scrollbars */
+.in-phone * { scrollbar-width: none; }

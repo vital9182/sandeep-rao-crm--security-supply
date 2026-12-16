@@ -89,7 +89,7 @@ export function Assistant() {
   };
 
   if (!open) return (
-    <Button className="fixed bottom-4 right-4 z-30 h-12 w-12 rounded-full p-0 opacity-90 shadow-lg hover:opacity-100 lg:h-14 lg:w-auto lg:px-5" aria-label="Help" onClick={() => setOpen(true)}>
+    <Button className="fixed bottom-[4.5rem] right-4 z-30 lg:bottom-4 h-12 w-12 rounded-full p-0 opacity-90 shadow-lg hover:opacity-100 lg:h-14 lg:w-auto lg:px-5" aria-label="Help" onClick={() => setOpen(true)}>
       <MessageCircle className="!h-5 !w-5" /> <span className="hidden lg:inline">Help</span>
     </Button>
   );

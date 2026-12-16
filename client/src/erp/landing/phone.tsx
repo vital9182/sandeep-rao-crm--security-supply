@@ -14,7 +14,7 @@ export const Android = ({ children }: { children: React.ReactNode }) => (
     <div className="relative flex h-7 items-center justify-between rounded-t-[1.9rem] bg-card px-5 text-[11px] font-semibold">
       <span>9:00</span><span className="absolute left-1/2 top-1.5 h-3.5 w-3.5 -translate-x-1/2 rounded-full bg-neutral-900" /><span>4G ▮</span>
     </div>
-    <div className="h-[620px] overflow-hidden bg-background">{children}</div>
+    <div className="h-[min(640px,calc(100dvh-7.5rem))] min-h-[460px] overflow-hidden bg-background">{children}</div>
     <div className="flex h-7 items-center justify-center rounded-b-[1.9rem] bg-card"><span className="h-1 w-24 rounded-full bg-neutral-500" /></div>
   </div>
 );
@@ -72,14 +72,14 @@ export function PhoneView({ me }: { me: Me | null | undefined }) {
   };
   const current = path || role?.phone[0]?.path || "/";
   return (
-    <div className="min-h-dvh bg-muted/40 p-4">
-      <div className="mx-auto max-w-5xl space-y-4">
+    <div className="min-h-dvh bg-muted/40 px-4 py-3">
+      <div className="mx-auto max-w-4xl space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href="/about" className="flex items-center gap-1 text-sm font-medium text-primary hover:underline"><ArrowLeft className="h-4 w-4" /> Back to the overview</Link>
           {me && <Link href="/" className="text-sm font-medium text-primary hover:underline">Open the full desktop view</Link>}
         </div>
-        <div className="grid items-start gap-6 lg:grid-cols-[1fr_auto]">
-          <div className="space-y-4">
+        <div className="grid items-start gap-8 lg:grid-cols-[1fr_340px]">
+          <div className="space-y-3">
             <h1 className="flex items-center gap-2 text-2xl font-bold"><Smartphone className="h-6 w-6 text-primary" /> Mobile view</h1>
             <p className="text-sm text-muted-foreground">This is the live app, not a picture. What you press here is saved for real, in sample data.</p>
             <label className="block max-w-sm text-sm font-medium">Show the phone of
@@ -88,8 +88,8 @@ export function PhoneView({ me }: { me: Me | null | undefined }) {
                 {ROLES.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
               </select>
             </label>
-            {role && <div className="grid gap-2 sm:grid-cols-2">{role.phone.map((p) => (
-              <button key={p.path} onClick={() => setPath(p.path)} aria-pressed={current === p.path} className={cn("rounded-xl border bg-card p-3 text-left transition-colors", current === p.path ? "border-primary ring-2 ring-primary/30" : "hover:border-primary")}>
+            {role && <div className="grid gap-2">{role.phone.map((p) => (
+              <button key={p.path} onClick={() => setPath(p.path)} aria-pressed={current === p.path} className={cn("rounded-xl border bg-card px-3 py-2 text-left transition-colors", current === p.path ? "border-primary ring-2 ring-primary/30" : "hover:border-primary")}>
                 <div className="font-semibold">{p.label}</div><div className="text-xs text-muted-foreground">{p.what}</div>
               </button>
             ))}</div>}

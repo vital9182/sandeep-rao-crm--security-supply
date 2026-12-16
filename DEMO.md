@@ -145,3 +145,5 @@ The score (0 to 100) is: verified output 40%, completion and due-date discipline
 - `/role/<login>` (for example `/role/guard`): the role in simple words with an everyday example, its flow chart, what it can do on a phone, and sign-in buttons.
 - `/phone`: the real app inside an Android-style frame, with the screens each role would use on a phone. Inside this frame only, check-in falls back to the site's own map pin when the computer has no usable location, and says so on screen.
 - `/login`: the plain sign-in page.
+
+**Who sees what (beyond screens).** Branch Managers and Field Officers see and change only their own branch (their branch plus their team's). Bank account and identity numbers are sent only to administrators, payroll and compliance users (`server/erp/scope.ts`).

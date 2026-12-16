@@ -19,4 +19,5 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </ThemeProvider>,
 );
+if (window.self !== window.top) document.documentElement.classList.add("in-phone"); // hides desktop scrollbars in the phone frame
 startTranslator();

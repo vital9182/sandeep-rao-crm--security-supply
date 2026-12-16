@@ -93,7 +93,7 @@ export function VoiceAgent({ me }: { me: Me }) {
 
   if (!freeOk && !premiumOk) return null;
   if (!open) return (
-    <Button className="fixed bottom-[4.5rem] right-4 z-30 h-12 w-12 rounded-full p-0 shadow-lg lg:bottom-20 lg:h-14 lg:w-auto lg:px-5" aria-label="Talk to the assistant" onClick={() => start()}>
+    <Button className="fixed bottom-[8rem] right-4 z-30 h-12 w-12 rounded-full p-0 shadow-lg lg:bottom-20 lg:h-14 lg:w-auto lg:px-5" aria-label="Talk to the assistant" onClick={() => start()}>
       <AudioLines className="!h-5 !w-5" /> <span className="hidden lg:inline">Talk</span>
     </Button>
   );
