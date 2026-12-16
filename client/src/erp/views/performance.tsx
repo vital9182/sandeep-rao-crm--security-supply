@@ -29,7 +29,7 @@ const loadWeights = (): Weights => { try { const w = JSON.parse(localStorage.get
 
 const Panel = ({ title, note, action, children, className }: { title: string; note?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) => (
   <Card className={cn("p-4", className)}>
-    <div className="mb-3 flex items-start justify-between gap-2 border-b pb-2"><div><h2 className="text-sm font-bold uppercase tracking-wide">{title}</h2>{note && <p className="text-xs text-muted-foreground">{note}</p>}</div>{action}</div>
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b pb-2"><div><h2 className="text-sm font-bold uppercase tracking-wide">{title}</h2>{note && <p className="text-xs text-muted-foreground">{note}</p>}</div>{action}</div>
     {children}
   </Card>
 );
@@ -210,7 +210,7 @@ export function Performance() {
             <tbody>{deptRows.map((r) => <tr key={r.dept} className="border-b last:border-0"><td className="py-2 font-medium">{r.dept}</td><td className="text-right tabular-nums">{r.people}</td><td className="text-right tabular-nums">{r.s.assigned}</td><td className="text-right tabular-nums">{r.s.closed}</td><td className={cn("text-right tabular-nums", r.s.overdue && "text-red-700")}>{r.s.overdue}</td><td className="text-right tabular-nums">{pct(r.s.closed, r.s.assigned)}%</td><td className="text-right tabular-nums">{r.s.quality ? r.s.quality.toFixed(1) : "—"}</td><td className="pl-3"><div className="flex items-center gap-2"><div className="flex-1"><Bar100 value={r.s.score ?? 0} colour={tone(r.s.score)} /></div><Score n={r.s.score} /></div></td></tr>)}</tbody>
           </table></div>
         </Panel>
-        <Panel title="Score by department"><div className="h-72"><ResponsiveContainer><BarChart data={deptRows.map((r) => ({ name: r.dept, Score: r.s.score ?? 0 }))} layout="vertical" margin={{ left: 40 }}><CartesianGrid horizontal={false} strokeDasharray="3 3" /><XAxis type="number" domain={[0, 100]} /><YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 12 }} /><Tooltip /><Bar dataKey="Score" fill={BLUE} radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div></Panel>
+        <Panel title="Score by department"><div className="h-72"><ResponsiveContainer><BarChart data={deptRows.map((r) => ({ name: r.dept, Score: r.s.score ?? 0 }))} layout="vertical" margin={{ left: window.innerWidth < 640 ? 0 : 40 }}><CartesianGrid horizontal={false} strokeDasharray="3 3" /><XAxis type="number" domain={[0, 100]} /><YAxis type="category" dataKey="name" width={window.innerWidth < 640 ? 92 : 150} tick={{ fontSize: window.innerWidth < 640 ? 10 : 12 }} /><Tooltip /><Bar dataKey="Score" fill={BLUE} radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div></Panel>
       </div>
     ),
 
@@ -267,7 +267,7 @@ export function Performance() {
       return (
         <div className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2">{rows.map(([k, s, note]) => <Panel key={k} title={k} note={note}><div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Metric label="Tasks" value={s.assigned} colour={BLUE} /><Metric label="Closure" value={`${pct(s.closed, s.assigned)}%`} colour={GREEN} /><Metric label="On time" value={`${s.closed + s.overdue ? pct(s.closed - s.late, s.closed + s.overdue) : 0}%`} colour={GREEN} /><Metric label="Overdue" value={s.overdue} colour={RED} /></div><div className="mt-2 text-xs text-muted-foreground">{s.hours} planned hours</div></Panel>)}</div>
-          <Panel title="Scheduled and ad-hoc work by department"><div className="h-72"><ResponsiveContainer><BarChart data={deptRows.map((r) => ({ name: r.dept, Scheduled: r.s.scheduled, "Ad-hoc": r.s.adhoc }))} layout="vertical" margin={{ left: 40 }}><CartesianGrid horizontal={false} strokeDasharray="3 3" /><XAxis type="number" /><YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 12 }} /><Tooltip /><Legend /><Bar dataKey="Scheduled" stackId="a" fill={BLUE} /><Bar dataKey="Ad-hoc" stackId="a" fill="#7a4fb5" /></BarChart></ResponsiveContainer></div></Panel>
+          <Panel title="Scheduled and ad-hoc work by department"><div className="h-72"><ResponsiveContainer><BarChart data={deptRows.map((r) => ({ name: r.dept, Scheduled: r.s.scheduled, "Ad-hoc": r.s.adhoc }))} layout="vertical" margin={{ left: window.innerWidth < 640 ? 0 : 40 }}><CartesianGrid horizontal={false} strokeDasharray="3 3" /><XAxis type="number" /><YAxis type="category" dataKey="name" width={window.innerWidth < 640 ? 92 : 150} tick={{ fontSize: window.innerWidth < 640 ? 10 : 12 }} /><Tooltip /><Legend /><Bar dataKey="Scheduled" stackId="a" fill={BLUE} /><Bar dataKey="Ad-hoc" stackId="a" fill="#7a4fb5" /></BarChart></ResponsiveContainer></div></Panel>
         </div>
       );
     })(),
@@ -288,7 +288,7 @@ export function Performance() {
           <Panel title="Where the time went" note="Hours on finished work, by the Eisenhower quadrant chosen when the task was given. Good teams spend most time in the second box.">
             <div className="grid gap-2 sm:grid-cols-2">{QUADRANTS.map((q, i) => <div key={q.n} className="rounded-lg border-l-4 bg-muted/40 p-4" style={{ borderLeftColor: q.colour }}><div className="text-xs font-semibold uppercase text-muted-foreground">Q{q.n} · {q.note}</div><div className="font-semibold">{q.label}</div><div className="text-3xl font-bold tabular-nums" style={{ color: q.colour }}>{pct(hours[i], total)}%</div><div className="text-xs text-muted-foreground">{hours[i]} hours</div></div>)}</div>
           </Panel>
-          <Panel title="Time use by department"><div className="h-72"><ResponsiveContainer><BarChart data={deptRows.map((r) => { const c = inRange.filter((t) => t.status === "Done" && byId.get(t.assigneeId)?.division === r.dept); return { name: r.dept, ...Object.fromEntries(QUADRANTS.map((q) => [`Q${q.n}`, c.filter((t) => (t.quadrant ?? 2) === q.n).reduce((a, t) => a + (t.hours ?? 1), 0)])) }; })} layout="vertical" margin={{ left: 40 }}><CartesianGrid horizontal={false} strokeDasharray="3 3" /><XAxis type="number" /><YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 12 }} /><Tooltip /><Legend />{QUADRANTS.map((q) => <Bar key={q.n} dataKey={`Q${q.n}`} stackId="a" fill={q.colour} />)}</BarChart></ResponsiveContainer></div></Panel>
+          <Panel title="Time use by department"><div className="h-72"><ResponsiveContainer><BarChart data={deptRows.map((r) => { const c = inRange.filter((t) => t.status === "Done" && byId.get(t.assigneeId)?.division === r.dept); return { name: r.dept, ...Object.fromEntries(QUADRANTS.map((q) => [`Q${q.n}`, c.filter((t) => (t.quadrant ?? 2) === q.n).reduce((a, t) => a + (t.hours ?? 1), 0)])) }; })} layout="vertical" margin={{ left: window.innerWidth < 640 ? 0 : 40 }}><CartesianGrid horizontal={false} strokeDasharray="3 3" /><XAxis type="number" /><YAxis type="category" dataKey="name" width={window.innerWidth < 640 ? 92 : 150} tick={{ fontSize: window.innerWidth < 640 ? 10 : 12 }} /><Tooltip /><Legend />{QUADRANTS.map((q) => <Bar key={q.n} dataKey={`Q${q.n}`} stackId="a" fill={q.colour} />)}</BarChart></ResponsiveContainer></div></Panel>
         </div>
       );
     })(),
@@ -327,11 +327,11 @@ export function Performance() {
   return (
     <div className="space-y-3">
       <Card className="space-y-2 p-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs font-medium text-muted-foreground">Department<Select label="Department" value={dept} onChange={setDept} placeholder="All" options={depts} className="w-48" /></label>
-          <label className="text-xs font-medium text-muted-foreground">Manager<Select label="Manager" value={manager} onChange={setManager} placeholder="All" options={managers.map((m) => ({ value: m.id, label: m.name }))} className="w-48" /></label>
-          <details className="ml-auto text-sm"><summary className="cursor-pointer text-muted-foreground">Score weights</summary>
-            <div className="absolute z-10 mt-1 w-80 space-y-2 rounded-lg border bg-card p-3 shadow-lg">
+        <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <label className="text-xs font-medium text-muted-foreground">Department<Select label="Department" value={dept} onChange={setDept} placeholder="All" options={depts} className="w-full sm:w-48" /></label>
+          <label className="text-xs font-medium text-muted-foreground">Manager<Select label="Manager" value={manager} onChange={setManager} placeholder="All" options={managers.map((m) => ({ value: m.id, label: m.name }))} className="w-full sm:w-48" /></label>
+          <details className="col-span-2 w-full text-sm sm:ml-auto sm:w-auto"><summary className="cursor-pointer text-muted-foreground">Score weights</summary>
+            <div className="z-10 mt-1 w-full space-y-2 rounded-lg border bg-card p-3 shadow-lg sm:absolute sm:right-6 sm:w-80">
               {PARTS.map((p) => <label key={p.key} className="block text-xs"><span className="flex justify-between"><span>{p.label}</span><b>{weights[p.key]}%</b></span><input type="range" min={0} max={60} step={5} className="w-full" value={weights[p.key]} onChange={(e) => setWeights({ ...weights, [p.key as PartKey]: Number(e.target.value) })} /></label>)}
               <Button variant="ghost" size="sm" onClick={() => setWeights(DEFAULT_WEIGHTS)}>Reset to standard</Button>
             </div>
@@ -340,7 +340,8 @@ export function Performance() {
         <RangeBar className="border-0 p-0" />
       </Card>
       <div className="grid gap-3 lg:grid-cols-[200px_1fr]">
-        <nav aria-label="Performance sections" className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+        <label className="text-xs font-medium text-muted-foreground sm:hidden">Section<Select label="Section" value={tab} onChange={(x) => setTab(x as Tab)} options={TABS.map(([value, label]) => ({ value, label }))} /></label>
+        <nav aria-label="Performance sections" className="hidden gap-1 overflow-x-auto sm:flex lg:flex-col lg:overflow-visible">
           {TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-current={tab === k} className={cn("whitespace-nowrap rounded-md px-3 py-2 text-left text-sm", tab === k ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>{l}</button>)}
         </nav>
         <div className="min-w-0">{views[tab]}</div>

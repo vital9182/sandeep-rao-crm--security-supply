@@ -83,7 +83,7 @@ function Shell({ me }: { me: Me }) {
   const logout = async () => { await api("POST", "/api/logout"); qc.clear(); window.location.href = "/about"; };
   return (
     <CompanyContext.Provider value={company}>
-      <div className="flex min-h-dvh bg-background">
+      <div className={cn("flex min-h-dvh bg-background", location !== "/" && "not-home")}>
         {menu && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setMenu(false)} />}
         <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r bg-card p-3 transition-transform lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0", menu ? "translate-x-0" : "-translate-x-full")}>
           <div className="mb-4 flex items-center justify-between px-2">

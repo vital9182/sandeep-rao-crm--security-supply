@@ -127,6 +127,7 @@ export function TaskBoard() {
   const [board, setBoard] = useState<string>(me.isAdmin && !myId ? "team" : "mine");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [column, setColumn] = useState(""); // the one status shown on a phone
   const act = useAct("tasks");
   const name = (id: string) => people.find((p) => p.id === id)?.name ?? "—";
   const team = teamOf(people, myId ?? "");
@@ -139,29 +140,34 @@ export function TaskBoard() {
   const open = tasks.find((t) => t.id === openId);
   const boards = BOARDS.filter(([key]) => key !== "team" || me.isAdmin || team.size > 0);
 
+  const onPhone = column || TASK_STATUSES.find((s) => shown.some((t) => t.status === s)) || TASK_STATUSES[0];
+
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
         {person ? (
           <><Badge text={`Showing work of ${name(person)}`} tone="amber" /><Button variant="outline" size="sm" onClick={() => go("/tasks/board")}><X /> Show my boards</Button></>
         ) : boards.map(([key, label]) => {
           const n = tasks.filter((t) => inBoard(t, key) && t.status !== "Done").length;
           return <Button key={key} variant={board === key ? "default" : "outline"} onClick={() => setBoard(key)}>{label} ({n})</Button>;
         })}
-        <Button className="ml-auto" onClick={() => setAdding(true)} disabled={!myId}><Plus /> New task</Button>
+        <Button className="sm:ml-auto" onClick={() => setAdding(true)} disabled={!myId}><Plus /> New task</Button>
       </div>
       {!myId && <Card className="p-3 text-sm text-muted-foreground">This login is not linked to a person in the organisation, so it can view tasks but not send them.</Card>}
+      <div className="flex flex-wrap gap-1.5 sm:hidden" role="group" aria-label="Status">
+        {TASK_STATUSES.map((s) => <button key={s} onClick={() => setColumn(s)} aria-pressed={onPhone === s} className={cn("rounded-full border px-3 py-1.5 text-sm", onPhone === s ? "border-primary bg-primary text-primary-foreground" : "bg-card")}>{s} ({shown.filter((t) => t.status === s).length})</button>)}
+      </div>
       <div className="flex gap-3 overflow-x-auto pb-2">
         {TASK_STATUSES.map((status) => {
           const column = shown.filter((t) => t.status === status).sort((a, b) => a.due.localeCompare(b.due));
           return (
-            <div key={status} className="min-w-52 flex-1 rounded-xl bg-muted/60 p-2" aria-label={status}
+            <div key={status} data-column className={cn("min-w-0 flex-1 rounded-xl bg-muted/60 p-2 sm:block sm:min-w-52", onPhone !== status && "hidden")} aria-label={status}
               onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
                 const id = e.dataTransfer.getData("task");
                 if (id) act.mutate({ url: `/api/tasks/${id}`, body: { action: "status", value: status } });
               }}>
               <div className="px-1 pb-2 text-sm font-semibold">{status} <span className="text-muted-foreground">({column.length})</span></div>
-              <div className="max-h-[60vh] space-y-2 overflow-y-auto">
+              <div className="space-y-2 sm:max-h-[60vh] sm:overflow-y-auto">
                 {column.slice(0, 50).map((t) => (
                   <button key={t.id} draggable={!!t.acceptedAt} onDragStart={(e) => e.dataTransfer.setData("task", t.id)} onClick={() => setOpenId(t.id)}
                     className="block w-full rounded-lg border bg-card p-2.5 text-left shadow-sm hover:border-primary">

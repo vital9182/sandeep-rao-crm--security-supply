@@ -8,3 +8,21 @@
 
 /* Inside the phone frame a phone has no visible scrollbars */
 .in-phone * { scrollbar-width: none; }
+
+/* Phone: every table row becomes a card, "column name: value" (phoneTables.ts adds the names) */
+@media screen and (max-width: 639px) {
+  main table.stack, main table.stack tbody, main table.stack tfoot, main table.stack tr, main table.stack td { display: block; width: 100% !important; min-width: 0 !important; max-width: none !important; }
+  main table.stack thead { display: none; }
+  main table.stack tr { border: 1px solid hsl(var(--border)); border-radius: 0.75rem; margin-bottom: 0.5rem; padding: 0.25rem 0; }
+  main table.stack td { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; padding: 0.3rem 0.75rem !important; border: 0; text-align: right !important; white-space: normal !important; overflow-wrap: anywhere; }
+  main table.stack td::before { content: attr(data-label); flex: 0 0 38%; text-align: left; font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+  main table.stack td[data-label=""] { justify-content: flex-end; flex-wrap: wrap; }
+  main table.stack td[data-label=""]::before, main table.stack td:empty { display: none; }
+  main table.stack td > * { min-width: 0; }
+  main table.stack td { flex-wrap: wrap; }
+  main table.stack td::before { flex-grow: 0; }
+  main table.stack td > button + div.text-xs { flex-basis: 100%; }
+}
+
+/* Phone: the round talk and help buttons sit only on Home, so they never cover a list */
+@media screen and (max-width: 1023px) { .not-home [data-launcher] { display: none !important; } }
