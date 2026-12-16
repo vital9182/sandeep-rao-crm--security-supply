@@ -1,7 +1,7 @@
 // The phone side of the product: a picture of how check-in works, and the real app running inside a phone frame.
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "wouter";
+import { Link, Redirect, useLocation } from "wouter";
 import { ArrowLeft, CheckCircle2, MapPin, Smartphone, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -71,6 +71,8 @@ export function PhoneView({ me }: { me: Me | null | undefined }) {
     setBusy(false);
   };
   const current = path || role?.phone[0]?.path || "/";
+  // On a real phone there is no need for a drawing of a phone: go straight to the app, the same place as on a laptop
+  if (window.matchMedia("(max-width: 639px)").matches) return me === undefined ? null : <Redirect to={me ? "/" : "/login"} />;
   return (
     <div className="min-h-dvh bg-muted/40 px-4 py-3">
       <div className="mx-auto max-w-4xl space-y-3">

@@ -65,7 +65,7 @@ const Header = ({ back }: { back?: boolean }) => (
   <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur">
     <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
       <Link href="/about" className="flex items-center gap-2 font-bold text-primary">{back ? <ArrowLeft className="h-4 w-4" /> : <ShieldCheck className="h-5 w-5" />} Workforce Suite</Link>
-      <nav className="flex items-center gap-2"><Link href="/phone"><Button variant="ghost" size="sm"><Smartphone /> Mobile view</Button></Link><Link href="/login"><Button size="sm">Sign in</Button></Link></nav>
+      <nav className="flex items-center gap-2"><Link href="/phone" className="hidden sm:inline-block"><Button variant="ghost" size="sm"><Smartphone /> Mobile view</Button></Link><Link href="/login"><Button size="sm">Sign in</Button></Link></nav>
     </div>
   </header>
 );
@@ -81,7 +81,7 @@ export function Landing() {
           <p className="mx-auto mt-3 max-w-2xl text-muted-foreground">From the day a client asks for guards to the day the money reaches your bank: hiring, attendance on the phone, salary, billing, compliance and staff performance.</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <a href="#roles"><Button size="lg">Choose a role to explore</Button></a>
-            <Link href="/phone"><Button size="lg" variant="outline"><Smartphone /> See it on a phone</Button></Link>
+            <Link href="/phone" className="hidden sm:inline-block"><Button size="lg" variant="outline"><Smartphone /> Preview the phone screen</Button></Link>
           </div>
         </section>
 
@@ -133,7 +133,8 @@ function SignInCard({ role }: { role: Role }) {
       <label className="block text-sm font-medium">User ID<input className={inputClass} readOnly value={role.id} /></label>
       <label className="block text-sm font-medium">Password<input className={inputClass} type="password" readOnly value={DEMO_PASSWORD} /></label>
       <Button className="h-11 w-full" disabled={!!busy} onClick={() => enter("/")}>{busy === "/" ? "Signing in…" : "Sign in"}</Button>
-      <Button className="h-11 w-full" variant="outline" disabled={!!busy} onClick={() => enter("/phone")}><Smartphone /> {busy === "/phone" ? "Signing in…" : "Sign in on a phone"}</Button>
+      <p className="text-xs text-muted-foreground">The same sign-in works on a laptop and on a mobile.</p>
+      <button type="button" className="hidden items-center gap-1 text-sm font-medium text-primary hover:underline sm:flex" disabled={!!busy} onClick={() => enter("/phone")}><Smartphone className="h-4 w-4" /> {busy === "/phone" ? "Opening…" : "Preview how it looks on a phone"}</button>
       <p className="text-xs text-muted-foreground"><b>Show this:</b> {role.try}</p>
     </Card>
   );
