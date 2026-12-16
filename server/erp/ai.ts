@@ -2,6 +2,7 @@
 // Only a summary of the business goes out: totals, months and the names of clients and sites. No phone numbers,
 // addresses, bank details or the names of ordinary employees are ever sent. What is sent depends on what the
 // signed-in person is allowed to see.
+import { inScope, scopeOf } from "./scope.js";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import { sql } from "./db.js";
 import { context, decorate, list } from "./work.js";
@@ -67,7 +68,8 @@ export async function snapshot(req: Request & { user?: User }): Promise<string> 
   if (can("sales.enquiries", "sales.leads")) wanted.push("enquiries", "leads");
   wanted.push("tasks");
   const rows = await sql`select collection, id, data from erp_records where collection in ${sql(wanted)}`;
-  const by = (c: string) => rows.filter((r) => r.collection === c && ok(r.data)).map((r) => ({ ...r.data, id: r.id })) as any[];
+  const scope = await scopeOf(req.user as any); // a branch manager's briefing and chat cover that branch only
+  const by = (c: string) => rows.filter((r) => r.collection === c && ok(r.data) && inScope(scope, c, r.data, r.id)).map((r) => ({ ...r.data, id: r.id })) as any[];
   const employees = by("employees"), sites = by("sites"), customers = by("customers");
   const active = employees.filter((e) => e.status !== "Left");
 
