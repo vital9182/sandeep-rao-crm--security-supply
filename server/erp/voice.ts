@@ -3,7 +3,7 @@
 // exactly what that person can do by hand and nothing more. The API key never leaves this server.
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import { sql } from "./db.js";
-import { aiEnabled, chatTools } from "./ai.js";
+import { chatTools } from "./ai.js";
 import { MODULES, screenKey } from "../../shared/erp/modules.js";
 
 const API = "https://api.elevenlabs.io/v1";
@@ -140,20 +140,48 @@ function clean(list: any): any[] {
   return first < 0 ? [] : ok.slice(first);
 }
 
+/** When no AI model can be reached, simple rules keep the free voice working: open a screen, or ask the built-in helper. */
+function byRules(history: any[], screens: string, lang: Lang) {
+  const last = history[history.length - 1];
+  const say = (content: string) => ({ role: "assistant", content });
+  const call = (name: string, args: object) => ({ role: "assistant", content: "", tool_calls: [{ id: `rule_${history.length}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  if (last.role === "tool") {
+    const name = history.at(-2)?.tool_calls?.[0]?.function?.name;
+    if (name === "navigate") return say(/^Opened/.test(last.content) ? (lang === "hi" ? "जी, स्क्रीन खोल दी है।" : "I have opened the screen.") : (lang === "hi" ? "यह स्क्रीन इस लॉगिन से नहीं खुलती।" : "This login cannot open that screen."));
+    return say(String(last.content).split(/\n(?:Links:|\(The helper)/)[0].slice(0, 700));
+  }
+  const text = String(last.content);
+  if (/open|show|go to|kholo|khol|dikhao|dikha|खोल|दिखा/i.test(text)) {
+    const words: [RegExp, string][] = [
+      [/collection|वसूली|कलेक्शन|vasooli/i, "billing/collections"], [/forecast|फ़ोरकास्ट|फोरकास्ट|trend/i, "billing/forecast"], [/profit|मुनाफ़ा|मार्जिन|margin/i, "billing/profit"], [/bill|बिल/i, "billing/bills"],
+      [/coverage|कवरेज|duty|ड्यूटी/i, "operations/coverage"], [/salary|सैलरी|वेतन/i, "payroll/salary"], [/attendance|हाज़िरी|अटेंडेंस/i, "payroll/attendance"], [/employee|कर्मचारी|एम्प्लॉई/i, "payroll/employees"],
+      [/task|काम|टास्क/i, "tasks/board"], [/approval|मंज़ूरी|अप्रूवल/i, "services/approvals"], [/leave|छुट्टी/i, "services/leave"], [/request|रिक्वेस्ट/i, "services/requests"],
+      [/expiry|police|पुलिस|compliance/i, "compliance/expiry"], [/site|साइट/i, "customers/sites"], [/client|customer|क्लाइंट/i, "customers/customers"], [/home|dashboard|होम|डैशबोर्ड/i, "home"],
+    ];
+    const hit = words.find(([re, path]) => re.test(text) && (path === "home" || screens.includes(`${path}:`)));
+    if (hit) return call("navigate", { screen: hit[1] });
+  }
+  return call("ask_assistant", { text });
+}
+
 export function registerVoice(app: Express, guard: RequestHandler) {
   app.get("/api/voice/status", guard, (_req, res) => res.json({ enabled: !!key() }));
 
   // The free voice: the browser listens and speaks, this runs one step of the conversation (the browser performs the tools)
-  app.get("/api/voice/free/status", guard, (_req, res) => res.json({ enabled: aiEnabled() }));
+  app.get("/api/voice/free/status", guard, (_req, res) => res.json({ enabled: true }));
   app.post("/api/voice/free", guard, (req: Request & { user?: any }, res: Response, next: NextFunction) => {
     (async () => {
-      if (!aiEnabled()) return res.status(503).json({ message: "The AI service is not set up." });
       const lang: Lang = req.body?.lang === "en" ? "en" : "hi";
       const vars = await variablesFor(req.user);
       const system = `${fill(PROMPT, vars)}${lang === "hi" ? `\n${HINDI}` : ""}\n${FREE_RULES}`;
       const history = clean(req.body?.messages);
       if (!history.length) return res.status(400).json({ message: "Nothing to answer." });
-      const message = await chatTools([{ role: "system", content: system }, ...history], toolDefs, process.env.OPENROUTER_VOICE_MODEL || "anthropic/claude-haiku-4.5");
+      // "Open this screen" needs no AI: do it straight away
+      const quick: any = byRules(history, vars.screens, lang);
+      const last = history[history.length - 1];
+      const byRule = (last.role === "user" && quick.tool_calls?.[0]?.function.name === "navigate") || (last.role === "tool" && String(last.tool_call_id).startsWith("rule_"));
+      const message = byRule ? quick : await chatTools([{ role: "system", content: system }, ...history], toolDefs, process.env.OPENROUTER_VOICE_MODEL || "anthropic/claude-haiku-4.5")
+        .catch(() => quick);
       res.json({ message });
     })().catch((e) => { console.error("voice free:", e.message); res.status(502).json({ message: "The assistant did not answer. Please try again." }); });
   });

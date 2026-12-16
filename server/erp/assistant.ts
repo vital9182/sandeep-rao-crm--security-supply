@@ -7,7 +7,7 @@ import { sql } from "./db.js";
 import { approverFor, context, createRequest, decorate, leaveBalance, list } from "./work.js";
 import { computePay, PayData } from "../../shared/erp/payroll.js";
 import { managersOf } from "../../shared/erp/org.js";
-import { aiEnabled, aiReply, ChatTurn } from "./ai.js";
+import { aiReply, ChatTurn } from "./ai.js";
 
 type Ctx = Awaited<ReturnType<typeof context>>;
 type Lang = "en" | "hi";
@@ -15,7 +15,7 @@ type Draft = { kind: string; leaveType?: string; from?: string; to?: string; det
 type Link = { label: string; href: string };
 type Chip = { label: string; send: string };
 type Reply = { say: string; links?: Link[]; chips?: Chip[]; draft?: Draft | null; created?: boolean };
-type Turn = { ask?: (text: string) => Promise<string>; c: Ctx; lang: Lang; t: (en: string, hi: string) => string; link: (href: string, en: string, hi: string) => Link[]; chips: () => Chip[] };
+type Turn = { leader?: boolean; ask?: (text: string) => Promise<string>; c: Ctx; lang: Lang; t: (en: string, hi: string) => string; link: (href: string, en: string, hi: string) => Link[]; chips: () => Chip[] };
 
 // ---------------- Understanding the words ----------------
 
@@ -361,6 +361,9 @@ async function answer(x: Turn, text: string, draft: Draft | null): Promise<Reply
 
   if (emergency(text)) return urgent(x, text);
   const kind = kindOf(text);
+  // A manager asking "how many guards are absent" means the company or branch, not their own attendance
+  const wide = /kitne|how many|guards?\b|staff|employees?|sites?\b|clients?|company|total|overall|everyone|sab\b|log\b|कितने|गार्ड|स्टाफ|साइट|क्लाइंट|कंपनी|कुल|लोग/i;
+  if (!kind && x.leader && x.ask && wide.test(text) && !/\bmy\b|मेरा|मेरी|\bme\b|\bmer[ai]\b/i.test(text)) return aiSay(x, text);
   const businessy = /(business|revenue|billing|billed|margin|profit|loss|forecast|predict|trend|overdue|collect\w*|owe|clients?|customers?|sites?|cover\w*|short.?staff\w*|headcount|how (are|is|many|much)|summary|brief\w*|insight|why|compare|should i|what should|plan|kitna|kaisa|haal)|क्लाइंट|बिल|मुनाफ़ा|घाटा|कलेक्शन|बकाया|साइट|कितने|कारोबार|योजना/i;
   if (!kind && x.ask && businessy.test(text) && !/\bmy\b|मेरा|मेरी|\bme\b/i.test(text)) return aiSay(x, text);
   if (!kind && has(text, "training|course|quiz", "ट्रेनिंग|प्रशिक्षण|कोर्स")) return training(x);
@@ -405,8 +408,9 @@ export function registerAssistant(app: Express, guard: RequestHandler) {
       const chips = () => ([["Leave balance", "बची छुट्टी"], ["Apply for leave", "छुट्टी चाहिए"], ["My request status", "रिक्वेस्ट की स्थिति"], ["My salary", "मेरी सैलरी"], ["I need uniform", "वर्दी चाहिए"], ["I have a problem", "मुझे समस्या है"]] as const).map(([en, hi]) => ({ label: t(en, hi), send: t(en, hi) }));
       const draft = req.body?.draft && typeof req.body.draft.kind === "string" ? (req.body.draft as Draft) : null;
       const history: ChatTurn[] = Array.isArray(req.body?.history) ? req.body.history.filter((h: any) => (h?.role === "user" || h?.role === "assistant") && typeof h.content === "string").slice(-8) : [];
-      const ask = aiEnabled() ? (q: string) => aiReply(req, q, lang, history) : undefined;
-      const reply = await answer({ ask, c, lang, t, link, chips }, text, draft);
+      const ask = (q: string) => aiReply(req, q, lang, history);
+      const leader = req.user.isAdmin || req.user.access.some((k: string) => k === "operations.coverage" || k === "billing.profit");
+      const reply = await answer({ ask, leader, c, lang, t, link, chips }, text, draft);
       res.json({ ...reply, lang, draft: reply.draft === undefined ? draft : reply.draft });
     })().catch(next);
   });

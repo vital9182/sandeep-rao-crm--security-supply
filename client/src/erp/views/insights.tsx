@@ -13,6 +13,7 @@ import { ageing, ageingTotals, Ageing, Band, BUSINESS_COLLECTIONS, byClient, cov
 import { setLang, t, useLang } from "../lang";
 import { PeriodStrip } from "./rangebar";
 import { AiBriefing } from "./aibrief";
+import { NextSteps } from "./nextsteps";
 
 const GREEN = "#047857", AMBER = "#b45309", RED = "#b91c1c", GREY = "#9ca3af", ORANGE = "hsl(var(--primary))";
 const BAND_COLOUR: Record<Band, string> = { Healthy: GREEN, Thin: AMBER, Loss: RED, "Not billed": GREY };
@@ -314,6 +315,8 @@ export function CommandCentre({ me }: { me: Me }) {
         <Kpi label={`Margin, ${niceMonth(report)}`} value={`${pct}%`} tone={pct < 0 ? "red" : pct < 10 ? "amber" : "green"} note={`${short(rev - cost)} on ${short(rev)} billed · ${losing} site(s) losing`} onClick={can("billing.profit") ? () => go("/billing/profit") : undefined} />
         <Kpi label="Overdue collections" value={short(at.overdue)} tone={at.d60plus ? "red" : at.overdue ? "amber" : "green"} note={`of ${short(at.total)} to collect · ${short(at.d60plus)} over 60 days`} onClick={can("billing.collections") ? () => go("/billing/collections") : undefined} />
       </div>
+
+      <NextSteps me={me} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Billed against staff cost" action={<span className="text-xs text-muted-foreground">sites billed in the month</span>}>

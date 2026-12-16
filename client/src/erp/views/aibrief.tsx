@@ -25,7 +25,7 @@ function Rich({ text }: { text: string }) {
 export function AiBriefing() {
   const on = useAiOn();
   const lang = useLang();
-  const q = useQuery<{ text: string; at: string }>({ queryKey: ["aiBriefing", lang], queryFn: () => api("GET", `/api/ai/briefing?lang=${lang}`), enabled: !!on, staleTime: 10 * 60_000, retry: false });
+  const q = useQuery<{ text: string; at: string; source?: "ai" | "app" }>({ queryKey: ["aiBriefing", lang], queryFn: () => api("GET", `/api/ai/briefing?lang=${lang}`), enabled: !!on, staleTime: 10 * 60_000, retry: false });
   if (!on) return null;
   return (
     <Card className="border-primary/30 bg-primary/5 p-4">
@@ -36,7 +36,7 @@ export function AiBriefing() {
       {q.isLoading ? <p className="text-sm text-muted-foreground">Reading today's numbers…</p>
         : q.error ? <p className="text-sm text-muted-foreground">The briefing is not available right now. Try Refresh in a moment.</p>
         : <Rich text={q.data!.text} />}
-      <p className="mt-2 text-xs text-muted-foreground">Written by AI from today's figures in this system. Check important numbers on the screens before acting.</p>
+      <p className="mt-2 text-xs text-muted-foreground">{q.data?.source === "app" ? "Put together by the app from today's figures (the AI writer is not available right now)." : "Written by AI from today's figures in this system. Check important numbers on the screens before acting."}</p>
     </Card>
   );
 }

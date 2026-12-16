@@ -1,5 +1,6 @@
 // Trends & Forecast: pick any period, see what happened, see where the business is heading, and try plans before committing.
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Lightbulb, Target } from "lucide-react";
 import { Area, Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Screen } from "@shared/erp/modules";
@@ -98,12 +99,12 @@ export function Forecast(_: { screen: Screen }) {
   const planChanged = JSON.stringify(plan) !== JSON.stringify(NO_PLAN);
   const gap = sim.margin - sim.base.margin;
 
-  const notes: { tone: "red" | "amber" | "green"; text: string }[] = [
+  const notes: { tone: "red" | "amber" | "green"; text: string; href?: string; action?: string }[] = [
     { tone: out.billedFit.growthPct >= 0 ? "green" : "red", text: `Billing has ${out.billedFit.growthPct >= 0 ? "grown" : "fallen"} about ${Math.abs(out.billedFit.growthPct).toFixed(1)}% a month over the last ${out.basis} months (${short(first.billed)} to ${short(lastH.billed)}). If that carries on you will bill about ${short(next.billed)} in ${niceMonth(next.month)} and ${short(end.billed)} by ${niceMonth(end.month)}.` },
     { tone: end.pct < 10 ? "amber" : "green", text: `One person costs you about ${short(out.costPerHead)} a month and brings in about ${short(out.perHead)}. With headcount going from ${lastH.headcount.toLocaleString("en-IN")} to ${end.headcount.toLocaleString("en-IN")}, the margin is expected at ${end.pct.toFixed(1)}% by ${niceMonth(end.month)} (about ${marginNow.toFixed(1)}% now).` },
-    { tone: base.age.overdue > 0 ? "amber" : "green", text: `Clients pay in about ${out.collection.days} days on average and ${Math.round(out.collection.rate * 100)}% of older bills are paid. ${short(base.age.overdue)} is overdue today (${short(base.age.d60plus)} over 60 days). Collecting it is the quickest way to improve cash.` },
-    ...(base.cover.short ? [{ tone: "amber" as const, text: `${base.cover.short} site(s) are short-staffed today (${base.cover.pct}% cover). Fill these gaps before hiring more: you are paying for the shift but not delivering it.` }] : []),
-    ...(losing + thin ? [{ tone: (losing ? "red" : "amber") as "red" | "amber", text: `${losing} site(s) lose money and ${thin} earn under 10% in ${niceMonth(base.last)}. Re-pricing these at renewal improves the margin without any new clients.` }] : []),
+    { tone: base.age.overdue > 0 ? "amber" : "green", href: "/billing/collections", action: "Collect", text: `Clients pay in about ${out.collection.days} days on average and ${Math.round(out.collection.rate * 100)}% of older bills are paid. ${short(base.age.overdue)} is overdue today (${short(base.age.d60plus)} over 60 days). Collecting it is the quickest way to improve cash.` },
+    ...(base.cover.short ? [{ tone: "amber" as const, href: "/operations/coverage", action: "Fill gaps", text: `${base.cover.short} site(s) are short-staffed today (${base.cover.pct}% cover). Fill these gaps before hiring more: you are paying for the shift but not delivering it.` }] : []),
+    ...(losing + thin ? [{ tone: (losing ? "red" : "amber") as "red" | "amber", href: "/billing/profit", action: "See sites", text: `${losing} site(s) lose money and ${thin} earn under 10% in ${niceMonth(base.last)}. Re-pricing these at renewal improves the margin without any new clients.` }] : []),
   ];
 
   return (
@@ -226,7 +227,7 @@ export function Forecast(_: { screen: Screen }) {
           {notes.map((n, i) => (
             <li key={i} className="flex gap-2 text-sm">
               {n.tone === "green" ? <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" style={{ color: n.tone === "red" ? RED : AMBER }} aria-hidden />}
-              <span>{n.text}</span>
+              <span>{n.text}{n.href && <> <Link href={n.href} className="whitespace-nowrap font-medium text-primary underline-offset-2 hover:underline">{n.action} →</Link></>}</span>
             </li>
           ))}
         </ul>

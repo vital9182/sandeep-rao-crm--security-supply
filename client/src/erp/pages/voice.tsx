@@ -23,7 +23,7 @@ export function VoiceAgent({ me }: { me: Me }) {
   const { data: status } = useQuery<{ enabled: boolean }>({ queryKey: ["voiceStatus"], queryFn: () => api("GET", "/api/voice/status"), staleTime: Infinity });
   const { data: freeStatus } = useQuery<{ enabled: boolean }>({ queryKey: ["voiceFreeStatus"], queryFn: () => api("GET", "/api/voice/free/status"), staleTime: Infinity });
   const freeOk = !!freeStatus?.enabled && freeVoiceSupported(), premiumOk = !!status?.enabled;
-  const [engine, setEngine] = useState<Engine>(() => { try { return localStorage.getItem(ENGINE_KEY) === "premium" ? "premium" : "free"; } catch { return "free"; } });
+  const [engine, setEngine] = useState<Engine>(() => { try { return localStorage.getItem(ENGINE_KEY) === "free" ? "free" : "premium"; } catch { return "premium"; } });
   const use: Engine = engine === "free" && !freeOk && premiumOk ? "premium" : engine === "premium" && !premiumOk && freeOk ? "free" : engine;
   const [heard, setHeard] = useState("");
   const free = useRef<ReturnType<typeof startFreeVoice> | null>(null);
@@ -82,6 +82,8 @@ export function VoiceAgent({ me }: { me: Me }) {
       } as any);
     } catch (e: any) {
       const denied = /permission|denied|NotAllowed/i.test(String(e?.message ?? e));
+      // The premium voice has a monthly limit: carry on with the free voice instead of stopping
+      if (!denied && freeOk) return start("free");
       setError(denied ? "The browser has blocked the microphone. Allow it from the address bar and try again." : e?.message || "Could not start the voice assistant.");
       setPhase("error");
     }

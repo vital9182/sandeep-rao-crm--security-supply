@@ -62,7 +62,7 @@ function canAssign(c: Ctx, toId: string) {
   return c.team.size > 0 && c.people.some((p) => p.reportsTo === to.id);
 }
 
-const canSeeTask = (c: Ctx, t: Rec) => c.admin || (!!c.me && [t.assigneeId, t.assignedBy].includes(c.me.id)) || c.team.has(t.assigneeId) || c.team.has(t.assignedBy);
+export const canSeeTask = (c: Ctx, t: Rec) => c.admin || (!!c.me && [t.assigneeId, t.assignedBy].includes(c.me.id)) || c.team.has(t.assigneeId) || c.team.has(t.assignedBy);
 
 /** Creates today's copy of every repeating task that is due today (once per rule and day). */
 async function materializeRepeats() {
